@@ -30,8 +30,8 @@ class Product(BaseModel):
     id: str
     slug: str
     name: str
-    category: str  # Rice, Pulses, Spices, Sweeteners, Honey
-    zone: str      # rice, pulses, spices, jaggery, honey
+    category: str
+    zone: str
     farmer_name: str
     village: str
     state: str
@@ -43,6 +43,27 @@ class Product(BaseModel):
     unit: str
     availability: str
     image_url: str
+    stock_qty: int = 0
+    is_active: bool = True
+
+
+class ProductUpdate(BaseModel):
+    price: Optional[int] = None
+    stock_qty: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    free_delivery_threshold: int
+    delivery_fee: int
+    whatsapp_number: str
+
+
+class SettingsUpdate(BaseModel):
+    free_delivery_threshold: Optional[int] = None
+    delivery_fee: Optional[int] = None
+    whatsapp_number: Optional[str] = None
 
 
 class OrderItem(BaseModel):
@@ -76,212 +97,100 @@ class OrderRequest(BaseModel):
 
 # ---------- Seed data ----------
 SEED_PRODUCTS: List[dict] = [
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "sona-masoori-rice",
-        "name": "Sona Masoori Rice",
-        "category": "Rice",
-        "zone": "rice",
-        "farmer_name": "Venkatesh Reddy",
-        "village": "Nalgonda, Telangana",
-        "state": "Telangana",
-        "batch_id": "SM-2025-11-A",
-        "harvest": "November 2025",
-        "description": "Everyday medium-grain staple. Light, non-sticky, cooks fluffy — the rice most South Indian homes eat daily.",
-        "differentiator": "Balanced softness. Best for plain rice, curd rice, sambar rice.",
-        "price": 185,
-        "unit": "5 kg",
-        "availability": "In season",
-        "image_url": "https://images.pexels.com/photos/8251404/pexels-photo-8251404.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "navara-rice",
-        "name": "Navara Rice",
-        "category": "Rice",
-        "zone": "rice",
-        "farmer_name": "Ramachandran Nair",
-        "village": "Palakkad, Kerala",
-        "state": "Kerala",
-        "batch_id": "NV-2025-10-A",
-        "harvest": "October 2025",
-        "description": "Rare traditional red rice variety used for over 2,000 years in Kerala, including in Ayurveda.",
-        "differentiator": "Nutty, medicinal heritage grain. Small harvest, cooked slow.",
-        "price": 620,
-        "unit": "1 kg",
-        "availability": "Limited harvest",
-        "image_url": "https://images.pexels.com/photos/4110251/pexels-photo-4110251.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "mysore-mallige-rice",
-        "name": "Mysore Mallige Rice",
-        "category": "Rice",
-        "zone": "rice",
-        "farmer_name": "Siddalingappa",
-        "village": "Mandya, Karnataka",
-        "state": "Karnataka",
-        "batch_id": "MM-2025-12-A",
-        "harvest": "December 2025",
-        "description": "Short-grain aromatic rice named after the jasmine of Mysore. Soft, fragrant, a Sunday-meal rice.",
-        "differentiator": "Floral aroma. Pairs with bisi bele bath and coconut curries.",
-        "price": 295,
-        "unit": "5 kg",
-        "availability": "In season",
-        "image_url": "https://images.pexels.com/photos/33680474/pexels-photo-33680474.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "narayana-kamini-rice",
-        "name": "Narayana Kamini Rice",
-        "category": "Rice",
-        "zone": "rice",
-        "farmer_name": "Sujatha Devi",
-        "village": "East Godavari, Andhra Pradesh",
-        "state": "Andhra Pradesh",
-        "batch_id": "NK-2025-11-A",
-        "harvest": "November 2025",
-        "description": "Slender, polished Andhra rice variety. Light body, separates well after cooking.",
-        "differentiator": "Ideal for everyday meals, biryani, pulao. Less starch than Basmati.",
-        "price": 225,
-        "unit": "5 kg",
-        "availability": "In season",
-        "image_url": "https://images.pexels.com/photos/4110256/pexels-photo-4110256.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "kujipathiri-rice",
-        "name": "Kujipathiri Rice",
-        "category": "Rice",
-        "zone": "rice",
-        "farmer_name": "Abdul Rahman",
-        "village": "Malappuram, Kerala",
-        "state": "Kerala",
-        "batch_id": "KP-2025-10-A",
-        "harvest": "October 2025",
-        "description": "Traditional Malabar rice used for pathiri and Mappila cuisine. Soft, slightly sticky, ground-friendly.",
-        "differentiator": "Regional heirloom rice. Grinds into silky batter.",
-        "price": 340,
-        "unit": "2 kg",
-        "availability": "Seasonal batch",
-        "image_url": "https://images.pexels.com/photos/4110257/pexels-photo-4110257.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "toor-dal",
-        "name": "Toor Dal",
-        "category": "Pulses",
-        "zone": "pulses",
-        "farmer_name": "Maruti Patil",
-        "village": "Latur, Maharashtra",
-        "state": "Maharashtra",
-        "batch_id": "TD-2025-12-A",
-        "harvest": "December 2025",
-        "description": "Sun-dried split toor dal from dryland Marathwada farms. Minimal polishing.",
-        "differentiator": "Cooks quickly, keeps a thick body in sambar and varan.",
-        "price": 230,
-        "unit": "1 kg",
-        "availability": "In season",
-        "image_url": "https://images.pexels.com/photos/34940646/pexels-photo-34940646.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "moong-dal",
-        "name": "Moong Dal",
-        "category": "Pulses",
-        "zone": "pulses",
-        "farmer_name": "Kiran Jadhav",
-        "village": "Jalna, Maharashtra",
-        "state": "Maharashtra",
-        "batch_id": "MD-2025-11-A",
-        "harvest": "November 2025",
-        "description": "Yellow split moong, sun-dried on the farm. Light and digestible.",
-        "differentiator": "Clean taste, cooks in 15 minutes. For khichdi and light dals.",
-        "price": 175,
-        "unit": "1 kg",
-        "availability": "In season",
-        "image_url": "https://images.pexels.com/photos/1537169/pexels-photo-1537169.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "guntur-red-chilli-powder",
-        "name": "Guntur Red Chilli Powder",
-        "category": "Spices",
-        "zone": "spices",
-        "farmer_name": "Rajesh Kumar",
-        "village": "Guntur, Andhra Pradesh",
-        "state": "Andhra Pradesh",
-        "batch_id": "GRC-2025-12-A",
-        "harvest": "December 2025",
-        "description": "Sun-dried Guntur Sannam chillies, stone-ground at the village mill. Bold heat and deep red colour.",
-        "differentiator": "Sharper heat than Kashmiri. Defining flavour of Andhra cooking.",
-        "price": 320,
-        "unit": "500 g",
-        "availability": "Fresh batch",
-        "image_url": "https://images.pexels.com/photos/5107129/pexels-photo-5107129.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "turmeric-powder",
-        "name": "Salem Turmeric Powder",
-        "category": "Spices",
-        "zone": "spices",
-        "farmer_name": "Saraswathi Amma",
-        "village": "Erode, Tamil Nadu",
-        "state": "Tamil Nadu",
-        "batch_id": "TP-2025-11-A",
-        "harvest": "November 2025",
-        "description": "Erode turmeric rhizomes, boiled, sun-dried and stone-ground. High curcumin content.",
-        "differentiator": "Deep mustard colour, earthy aroma. No added colourants.",
-        "price": 210,
-        "unit": "500 g",
-        "availability": "In stock",
-        "image_url": "https://images.pexels.com/photos/4198019/pexels-photo-4198019.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "natural-jaggery",
-        "name": "Natural Jaggery",
-        "category": "Sweeteners",
-        "zone": "jaggery",
-        "farmer_name": "Shivkumar Bhosale",
-        "village": "Kolhapur, Maharashtra",
-        "state": "Maharashtra",
-        "batch_id": "JG-2025-12-A",
-        "harvest": "December 2025",
-        "description": "Open-pan, wood-fire cooked sugarcane jaggery. Grainy, dark amber blocks.",
-        "differentiator": "Deep molasses flavour. No sulphur, no chemical clarifiers.",
-        "price": 140,
-        "unit": "1 kg",
-        "availability": "Fresh batch",
-        "image_url": "https://images.pexels.com/photos/35766359/pexels-photo-35766359.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-    },
-    {
-        "id": str(uuid.uuid4()),
-        "slug": "raw-forest-honey",
-        "name": "Raw Forest Honey",
-        "category": "Honey",
-        "zone": "honey",
-        "farmer_name": "Pradeep Gowda",
-        "village": "Chikmagalur, Karnataka",
-        "state": "Karnataka",
-        "batch_id": "FH-2025-10-A",
-        "harvest": "October 2025",
-        "description": "Wild forest honey collected by tribal beekeepers from the Western Ghats. Unfiltered, unheated.",
-        "differentiator": "Dark, multi-floral, slightly smoky. Crystallises naturally in winter.",
-        "price": 485,
-        "unit": "500 g",
-        "availability": "Limited harvest",
-        "image_url": "https://images.unsplash.com/photo-1525695768470-d4da43aaa5d5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NjZ8MHwxfHNlYXJjaHw0fHxyYXclMjBuYXR1cmFsJTIwaG9uZXklMjBqYXIlMjBmYXJtfGVufDB8fHx8MTc3Njg3MDQyMXww&ixlib=rb-4.1.0&q=85",
-    },
+    {"slug": "sona-masoori-rice", "name": "Sona Masoori Rice", "category": "Rice", "zone": "rice",
+     "farmer_name": "Venkatesh Reddy", "village": "Nalgonda, Telangana", "state": "Telangana",
+     "batch_id": "SM-2025-11-A", "harvest": "November 2025",
+     "description": "Everyday medium-grain staple. Light, non-sticky, cooks fluffy — the rice most South Indian homes eat daily.",
+     "differentiator": "Balanced softness. Best for plain rice, curd rice, sambar rice.",
+     "price": 185, "unit": "5 kg", "availability": "Available now", "stock_qty": 40,
+     "image_url": "https://images.pexels.com/photos/8251404/pexels-photo-8251404.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "navara-rice", "name": "Navara Rice", "category": "Rice", "zone": "rice",
+     "farmer_name": "Ramachandran Nair", "village": "Palakkad, Kerala", "state": "Kerala",
+     "batch_id": "NV-2025-10-A", "harvest": "October 2025",
+     "description": "Rare traditional red rice variety used for over 2,000 years in Kerala, including in Ayurveda.",
+     "differentiator": "Nutty, medicinal heritage grain. Small harvest, cooked slow.",
+     "price": 620, "unit": "1 kg", "availability": "Limited batch", "stock_qty": 12,
+     "image_url": "https://images.pexels.com/photos/4110251/pexels-photo-4110251.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "mysore-mallige-rice", "name": "Mysore Mallige Rice", "category": "Rice", "zone": "rice",
+     "farmer_name": "Siddalingappa", "village": "Mandya, Karnataka", "state": "Karnataka",
+     "batch_id": "MM-2025-12-A", "harvest": "December 2025",
+     "description": "Short-grain aromatic rice named after the jasmine of Mysore. Soft, fragrant, a Sunday-meal rice.",
+     "differentiator": "Floral aroma. Pairs with bisi bele bath and coconut curries.",
+     "price": 295, "unit": "5 kg", "availability": "Available now", "stock_qty": 25,
+     "image_url": "https://images.pexels.com/photos/33680474/pexels-photo-33680474.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "narayana-kamini-rice", "name": "Narayana Kamini Rice", "category": "Rice", "zone": "rice",
+     "farmer_name": "Sujatha Devi", "village": "East Godavari, Andhra Pradesh", "state": "Andhra Pradesh",
+     "batch_id": "NK-2025-11-A", "harvest": "November 2025",
+     "description": "Slender, polished Andhra rice variety. Light body, separates well after cooking.",
+     "differentiator": "Ideal for everyday meals, biryani, pulao. Less starch than Basmati.",
+     "price": 225, "unit": "5 kg", "availability": "Available now", "stock_qty": 30,
+     "image_url": "https://images.pexels.com/photos/4110256/pexels-photo-4110256.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "kujipathiri-rice", "name": "Kujipathiri Rice", "category": "Rice", "zone": "rice",
+     "farmer_name": "Abdul Rahman", "village": "Malappuram, Kerala", "state": "Kerala",
+     "batch_id": "KP-2025-10-A", "harvest": "October 2025",
+     "description": "Traditional Malabar rice used for pathiri and Mappila cuisine. Soft, slightly sticky, ground-friendly.",
+     "differentiator": "Regional heirloom rice. Grinds into silky batter.",
+     "price": 340, "unit": "2 kg", "availability": "Limited batch", "stock_qty": 8,
+     "image_url": "https://images.pexels.com/photos/4110257/pexels-photo-4110257.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "toor-dal", "name": "Toor Dal", "category": "Pulses", "zone": "pulses",
+     "farmer_name": "Maruti Patil", "village": "Latur, Maharashtra", "state": "Maharashtra",
+     "batch_id": "TD-2025-12-A", "harvest": "December 2025",
+     "description": "Sun-dried split toor dal from dryland Marathwada farms. Minimal polishing.",
+     "differentiator": "Cooks quickly, keeps a thick body in sambar and varan.",
+     "price": 230, "unit": "1 kg", "availability": "Available now", "stock_qty": 50,
+     "image_url": "https://images.pexels.com/photos/34940646/pexels-photo-34940646.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "moong-dal", "name": "Moong Dal", "category": "Pulses", "zone": "pulses",
+     "farmer_name": "Kiran Jadhav", "village": "Jalna, Maharashtra", "state": "Maharashtra",
+     "batch_id": "MD-2025-11-A", "harvest": "November 2025",
+     "description": "Yellow split moong, sun-dried on the farm. Light and digestible.",
+     "differentiator": "Clean taste, cooks in 15 minutes. For khichdi and light dals.",
+     "price": 175, "unit": "1 kg", "availability": "Available now", "stock_qty": 45,
+     "image_url": "https://images.pexels.com/photos/1537169/pexels-photo-1537169.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "guntur-red-chilli-powder", "name": "Guntur Red Chilli Powder", "category": "Spices", "zone": "spices",
+     "farmer_name": "Rajesh Kumar", "village": "Guntur, Andhra Pradesh", "state": "Andhra Pradesh",
+     "batch_id": "GRC-2025-12-A", "harvest": "December 2025",
+     "description": "Sun-dried Guntur Sannam chillies, stone-ground at the village mill. Bold heat and deep red colour.",
+     "differentiator": "Sharper heat than Kashmiri. Defining flavour of Andhra cooking.",
+     "price": 320, "unit": "500 g", "availability": "Available now", "stock_qty": 35,
+     "image_url": "https://images.pexels.com/photos/5107129/pexels-photo-5107129.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "turmeric-powder", "name": "Salem Turmeric Powder", "category": "Spices", "zone": "spices",
+     "farmer_name": "Saraswathi Amma", "village": "Erode, Tamil Nadu", "state": "Tamil Nadu",
+     "batch_id": "TP-2025-11-A", "harvest": "November 2025",
+     "description": "Erode turmeric rhizomes, boiled, sun-dried and stone-ground. High curcumin content.",
+     "differentiator": "Deep mustard colour, earthy aroma. No added colourants.",
+     "price": 210, "unit": "500 g", "availability": "Available now", "stock_qty": 40,
+     "image_url": "https://images.pexels.com/photos/4198019/pexels-photo-4198019.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "natural-jaggery", "name": "Natural Jaggery", "category": "Sweeteners", "zone": "jaggery",
+     "farmer_name": "Shivkumar Bhosale", "village": "Kolhapur, Maharashtra", "state": "Maharashtra",
+     "batch_id": "JG-2025-12-A", "harvest": "December 2025",
+     "description": "Open-pan, wood-fire cooked sugarcane jaggery. Grainy, dark amber blocks.",
+     "differentiator": "Deep molasses flavour. No sulphur, no chemical clarifiers.",
+     "price": 140, "unit": "1 kg", "availability": "Available now", "stock_qty": 60,
+     "image_url": "https://images.pexels.com/photos/35766359/pexels-photo-35766359.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"},
+    {"slug": "raw-forest-honey", "name": "Raw Forest Honey", "category": "Honey", "zone": "honey",
+     "farmer_name": "Pradeep Gowda", "village": "Chikmagalur, Karnataka", "state": "Karnataka",
+     "batch_id": "FH-2025-10-A", "harvest": "October 2025",
+     "description": "Wild forest honey collected by tribal beekeepers from the Western Ghats. Unfiltered, unheated.",
+     "differentiator": "Dark, multi-floral, slightly smoky. Crystallises naturally in winter.",
+     "price": 485, "unit": "500 g", "availability": "Limited batch", "stock_qty": 18,
+     "image_url": "https://images.unsplash.com/photo-1525695768470-d4da43aaa5d5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NjZ8MHwxfHNlYXJjaHw0fHxyYXclMjBuYXR1cmFsJTIwaG9uZXklMjBqYXIlMjBmYXJtfGVufDB8fHx8MTc3Njg3MDQyMXww&ixlib=rb-4.1.0&q=85"},
 ]
 
+DEFAULT_SETTINGS = {
+    "free_delivery_threshold": 999,
+    "delivery_fee": 60,
+    "whatsapp_number": "+917842938998",
+}
 
-async def seed_products():
-    count = await db.products.count_documents({})
-    if count == 0:
-        await db.products.insert_many([{**p} for p in SEED_PRODUCTS])
-        logger.info(f"Seeded {len(SEED_PRODUCTS)} products")
+
+async def seed():
+    if await db.products.count_documents({}) == 0:
+        docs = [{"id": str(uuid.uuid4()), "is_active": True, **p} for p in SEED_PRODUCTS]
+        await db.products.insert_many(docs)
+        logger.info(f"Seeded {len(docs)} products")
+    if await db.settings.count_documents({}) == 0:
+        await db.settings.insert_one({"id": "singleton", **DEFAULT_SETTINGS})
+        logger.info("Seeded default settings")
 
 
 # ---------- Routes ----------
@@ -291,8 +200,10 @@ async def root():
 
 
 @api_router.get("/products", response_model=List[Product])
-async def list_products(zone: Optional[str] = None, category: Optional[str] = None):
+async def list_products(zone: Optional[str] = None, category: Optional[str] = None, include_inactive: bool = False):
     q = {}
+    if not include_inactive:
+        q["is_active"] = True
     if zone:
         q["zone"] = zone
     if category:
@@ -307,6 +218,40 @@ async def get_product(slug: str):
     if not item:
         raise HTTPException(status_code=404, detail="Product not found")
     return item
+
+
+@api_router.patch("/products/{product_id}", response_model=Product)
+async def update_product(product_id: str, payload: ProductUpdate):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    result = await db.products.find_one_and_update(
+        {"id": product_id},
+        {"$set": update},
+        projection={"_id": 0},
+        return_document=True,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return result
+
+
+@api_router.get("/settings", response_model=Settings)
+async def get_settings():
+    s = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0})
+    if not s:
+        raise HTTPException(status_code=404, detail="Settings not found")
+    return s
+
+
+@api_router.patch("/settings", response_model=Settings)
+async def update_settings(payload: SettingsUpdate):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update:
+        raise HTTPException(status_code=400, detail="No fields to update")
+    await db.settings.update_one({"id": "singleton"}, {"$set": update}, upsert=True)
+    s = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0})
+    return s
 
 
 @api_router.post("/orders/request", response_model=OrderRequest)
@@ -350,7 +295,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def on_startup():
-    await seed_products()
+    await seed()
 
 
 @app.on_event("shutdown")

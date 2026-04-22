@@ -15,7 +15,7 @@ const ZoneBlock = ({ zone, products }) => {
       <div
         className="absolute inset-0 bg-cover bg-center zone-fade"
         style={{
-          backgroundImage: `linear-gradient(180deg, rgba(31,26,20,0.25) 0%, rgba(31,26,20,0.55) 100%), url(${zone.bg})`,
+          backgroundImage: `linear-gradient(180deg, rgba(31,26,20,0.15) 0%, rgba(31,26,20,0.38) 100%), url(${zone.bg})`,
         }}
       />
       <div className="relative z-10 w-full max-w-[1400px] mx-auto px-6 md:px-12 py-24 md:py-32 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">

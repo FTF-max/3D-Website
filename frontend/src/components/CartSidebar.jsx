@@ -7,19 +7,31 @@ import {
 } from "@/components/ui/sheet";
 import { useCart } from "@/context/CartContext";
 import { Minus, Plus, X } from "lucide-react";
-import { useState } from "react";
-import RequestOrderDialog from "@/components/RequestOrderDialog";
+import { useEffect, useState } from "react";
+import WhatsAppOrderDialog from "@/components/WhatsAppOrderDialog";
+import { fetchSettings } from "@/lib/api";
 
 const CartSidebar = () => {
   const { isOpen, setIsOpen, items, updateQty, removeItem, totals } = useCart();
   const [showOrder, setShowOrder] = useState(false);
+  const [settings, setSettings] = useState(null);
+
+  useEffect(() => {
+    fetchSettings().then(setSettings).catch(() => {});
+  }, [isOpen]);
+
+  const threshold = settings?.free_delivery_threshold ?? 0;
+  const fee = settings?.delivery_fee ?? 0;
+  const isFree = totals.subtotal >= threshold;
+  const delivery = items.length === 0 ? 0 : isFree ? 0 : fee;
+  const grandTotal = totals.subtotal + delivery;
 
   return (
     <>
       <Sheet open={isOpen} onOpenChange={setIsOpen}>
         <SheetContent
           side="right"
-          className="bg-[#F7F4F0] border-l border-[#E8E2D9] w-full sm:max-w-md p-0 flex flex-col"
+          className="bg-[#FAF7F2] border-l border-[#E8E2D9] w-full sm:max-w-md p-0 flex flex-col"
           data-testid="cart-sheet"
         >
           <SheetHeader className="px-6 pt-6 pb-4 border-b border-[#E8E2D9]">
@@ -102,27 +114,65 @@ const CartSidebar = () => {
           </div>
 
           {items.length > 0 && (
-            <div className="border-t border-[#E8E2D9] px-6 py-5 space-y-3 bg-[#F7F4F0]">
+            <div className="border-t border-[#E8E2D9] px-6 py-5 space-y-2 bg-[#FAF7F2]">
               <div className="flex justify-between text-sm text-[#3E2723]">
                 <span>Subtotal</span>
-                <span className="font-medium">₹{totals.subtotal}</span>
+                <span>₹{totals.subtotal}</span>
               </div>
-              <div className="text-[11px] text-[#8B7355] uppercase tracking-[0.2em]">
-                No payment now · we&rsquo;ll call to confirm
+              <div
+                className="flex justify-between text-sm text-[#3E2723]"
+                data-testid="cart-delivery"
+              >
+                <span>Delivery</span>
+                <span>
+                  {isFree ? (
+                    <span
+                      className="text-[#4A5D23] font-medium"
+                      data-testid="cart-free-delivery"
+                    >
+                      Free
+                    </span>
+                  ) : (
+                    `₹${delivery}`
+                  )}
+                </span>
+              </div>
+              {!isFree && threshold > 0 && (
+                <div className="text-[11px] text-[#8B7355] tracking-wide">
+                  Add ₹{threshold - totals.subtotal} more for free delivery
+                </div>
+              )}
+              <div className="flex justify-between text-base text-[#3E2723] pt-2 border-t border-[#E8E2D9]">
+                <span className="font-medium">Total</span>
+                <span
+                  className="font-semibold"
+                  data-testid="cart-grand-total"
+                >
+                  ₹{grandTotal}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#8B7355] uppercase tracking-[0.2em] pt-1">
+                Order sent via WhatsApp · we&rsquo;ll confirm on chat
               </div>
               <button
                 onClick={() => setShowOrder(true)}
                 data-testid="request-order-btn"
                 className="w-full pill-btn"
               >
-                Request this order
+                Order on WhatsApp
               </button>
             </div>
           )}
         </SheetContent>
       </Sheet>
 
-      <RequestOrderDialog open={showOrder} onOpenChange={setShowOrder} />
+      <WhatsAppOrderDialog
+        open={showOrder}
+        onOpenChange={setShowOrder}
+        settings={settings}
+        delivery={delivery}
+        grandTotal={grandTotal}
+      />
     </>
   );
 };

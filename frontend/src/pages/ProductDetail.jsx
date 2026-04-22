@@ -36,7 +36,10 @@ const ProductDetail = () => {
     );
   }
 
+  const outOfStock = (product.stock_qty ?? 0) <= 0 || product.is_active === false;
+
   const onAdd = () => {
+    if (outOfStock) return;
     addItem(product, qty);
     toast.success(`${qty} × ${product.name} added`);
   };
@@ -140,10 +143,13 @@ const ProductDetail = () => {
               </div>
               <button
                 onClick={onAdd}
+                disabled={outOfStock}
                 data-testid="detail-add-to-cart"
-                className="flex-1 pill-btn"
+                className="flex-1 pill-btn disabled:bg-[#A69B8D] disabled:cursor-not-allowed"
               >
-                Add to basket · ₹{product.price * qty}
+                {outOfStock
+                  ? "Out of stock"
+                  : `Add to basket · ₹${product.price * qty}`}
               </button>
             </div>
 

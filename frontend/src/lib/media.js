@@ -5,7 +5,7 @@ export const MEDIA = {
     rice: "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/e31c42468bf7584a881e466b9110fe9085501e9e6d8611d6ef5f3c01b1d50ab3.png",
     pulses: "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/3cace8f63038be0980b05ea85afb0acd858c09ab0f044b96a4c1cd342790c6d5.png",
     spices: "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/8d3eca77515dab0b8532b4ae2192de25a066de9c14b0aca009b65850e3353ad5.png",
-    jaggery: "https://images.pexels.com/photos/35766359/pexels-photo-35766359.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=900&w=1400",
+    jaggery: "https://images.pexels.com/photos/5503266/pexels-photo-5503266.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=900&w=1400",
     honey: "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/3ebf6de67e335bde66ebbc2940c76602c0bd527794607fb89f87e5a93fb5c2de.png",
   },
   context: {

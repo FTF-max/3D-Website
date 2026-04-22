@@ -1,0 +1,32 @@
+{
+  "summary": "Iteration 2 testing complete. Backend: 19/19 pytest cases passed (8 new + 11 existing). Frontend: full Playwright e2e of /admin (load + 11 rows + price/stock/active edit + persistence after reload + settings save + persistence), out-of-stock badge & disabled add-to-cart on /shop after admin-set stock=0, cart delivery line under threshold (₹65 fee shown), free delivery label + grand total = subtotal when subtotal >= 999, WhatsApp order flow (window.open captured -> wa.me/917842938998 with correctly formatted, URL-encoded message containing items, subtotal, delivery, total, name/phone/address, confirm line) plus order POSTed to /api/orders/request. Zero console errors/warnings.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_admin_settings.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Admin page is publicly reachable with NO auth — acceptable for MVP per requirement, but anyone with the URL can mutate prices/stock/settings. Add at least a shared-secret header or basic auth before production.",
+    "Order total in POST /api/orders/request is still computed from client-supplied price (server should re-fetch from products collection to prevent tampering).",
+    "FastAPI @app.on_event startup/shutdown is deprecated — migrate to lifespan context manager.",
+    "Seed only inserts when collection is empty; updating SEED_PRODUCTS later won't refresh DB. Consider upsert by slug or versioned seed.",
+    "WhatsAppOrderDialog: window.open is called from within an async submit handler after `await submitOrderRequest(...)`. Most browsers (esp. Safari) will block the popup because user-gesture was lost. Worked under Chromium in test; consider opening WA first (sync) and POSTing in background, or building URL synchronously and using an <a target='_blank'> click.",
+    "CartSidebar refetches /api/settings every time isOpen toggles — debounce or cache to reduce calls.",
+    "Settings PATCH does upsert but if 'singleton' doc is missing `id`, the upsert may create a doc without id; safe enough but consider $setOnInsert: {id: 'singleton'}."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_admin_settings.py",
+    "/app/test_reports/iteration_2.json",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "None — admin route has no auth",
+  "seed_data_creation": "Used existing seeded 11 products + default settings. Test temporarily patched toor-dal price/stock and sona-masoori-rice stock=0 then restored. Test order created via WhatsApp flow (TEST_Anita Sharma -> POST /api/orders/request). Settings fee touched (60->65) and restored.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Admin route is /admin (no auth). WhatsApp number stored as +917842938998, sent to wa.me/917842938998 (digits only). Backend: GET /api/products?include_inactive=true returns all 11; default GET /api/products filters is_active=true. PATCH /api/products/{id} & PATCH /api/settings both 400 on empty body, 404 on unknown product id. New backend test file at /app/backend/tests/test_admin_settings.py. Frontend testids: admin-page, admin-products-table, admin-row-{slug}, admin-price-{slug}, admin-stock-{slug}, admin-active-{slug}, admin-save-{slug}, admin-threshold, admin-delivery-fee, admin-whatsapp, admin-settings-save, out-of-stock-{slug}, cart-delivery, cart-free-delivery, cart-grand-total, request-order-btn, order-name-input, order-phone-input, order-address-input, order-submit-btn.",
+  "rca of the issue": "N/A — no failures."
+}

@@ -19,3 +19,18 @@ export const submitOrderRequest = async (payload) => {
   const { data } = await api.post("/orders/request", payload);
   return data;
 };
+
+export const fetchSettings = async () => {
+  const { data } = await api.get("/settings");
+  return data;
+};
+
+export const updateSettings = async (payload) => {
+  const { data } = await api.patch("/settings", payload);
+  return data;
+};
+
+export const updateProduct = async (id, payload) => {
+  const { data } = await api.patch(`/products/${id}`, payload);
+  return data;
+};
