@@ -101,13 +101,21 @@ async def bf_register_failure(ip: str, username: str) -> None:
     key = await _bf_key(ip, username)
     now = datetime.now(timezone.utc)
     doc = await db.login_attempts.find_one({"identifier": key}) or {"identifier": key, "failures": 0}
-    failures = int(doc.get("failures", 0)) + 1
-    update = {"failures": failures, "last_attempt": now.isoformat()}
-    if failures >= BRUTE_MAX_FAILS:
-        update["locked_until"] = (now + timedelta(minutes=BRUTE_LOCK_MINUTES)).isoformat()
-        logger.warning(
-            "[ftf-event] login_locked ip=%s username=%s failures=%d", ip, username, failures
-        )
+
+    # If the previous lockout has already expired, start a fresh 5-strike grace window.
+    locked_until = doc.get("locked_until")
+    if locked_until and datetime.fromisoformat(locked_until) <= now:
+        failures = 1
+        update = {"failures": failures, "last_attempt": now.isoformat(), "locked_until": None}
+    else:
+        failures = int(doc.get("failures", 0)) + 1
+        update = {"failures": failures, "last_attempt": now.isoformat()}
+        if failures >= BRUTE_MAX_FAILS:
+            update["locked_until"] = (now + timedelta(minutes=BRUTE_LOCK_MINUTES)).isoformat()
+            logger.warning(
+                "[ftf-event] login_locked ip=%s username=%s failures=%d", ip, username, failures
+            )
+
     await db.login_attempts.update_one(
         {"identifier": key},
         {"$set": update, "$setOnInsert": {"identifier": key}},
@@ -341,34 +349,6 @@ async def ensure_indexes() -> None:
     await db.products.create_index("id", unique=True)
     await db.orders.create_index("id", unique=True)
     await db.orders.create_index([("created_at", -1)])
-
-
-async def backfill_orders() -> None:
-    """Back-fill legacy orders missing subtotal/delivery_fee on startup."""
-    settings = await db.settings.find_one({"id": "singleton"}, {"_id": 0}) or DEFAULT_SETTINGS
-    threshold = int(settings["free_delivery_threshold"])
-    default_fee = int(settings["delivery_fee"])
-
-    cursor = db.orders.find(
-        {"$or": [{"subtotal": {"$exists": False}}, {"delivery_fee": {"$exists": False}}]},
-        {"_id": 0},
-    )
-    migrated = 0
-    async for order in cursor:
-        items = order.get("items", [])
-        subtotal = sum(int(i.get("price", 0)) * int(i.get("quantity", 0)) for i in items)
-        legacy_total = int(order.get("total", subtotal))
-        delivery_fee = legacy_total - subtotal
-        if delivery_fee < 0:
-            delivery_fee = 0 if subtotal >= threshold else default_fee
-            legacy_total = subtotal + delivery_fee
-        await db.orders.update_one(
-            {"id": order["id"]},
-            {"$set": {"subtotal": subtotal, "delivery_fee": delivery_fee, "total": legacy_total}},
-        )
-        migrated += 1
-    if migrated:
-        logger.info(f"Back-filled {migrated} legacy order(s) with subtotal/delivery_fee")
 
 
 # ---------- Lifespan ----------

@@ -45,8 +45,12 @@ Immersive farm-to-consumer e-commerce site. Cinematic hero + 2.5D scroll zones (
 - **Frontend**: axios `withCredentials: true` everywhere; `Admin.jsx` now uses username + password login + `authMe()` on mount; no more localStorage token; `Admin · <username>` in header; sign-out hits `/api/auth/logout`.
 - **Tests**: iteration_4 — 38/38 backend + 100% frontend. Post-test fix: brute-force IP detection now honours `X-Forwarded-For` (verified locally: 6th attempt returns 429).
 
-## Status
-**Production-hardened MVP.** Admin auth, security headers, server-side pricing integrity, and legacy-data migration are all in place.
+### Pass 5 — Tightening (current)
+- **PII fix**: `GET /api/orders/{order_id}` is now admin-only (`Depends(get_current_admin)`). Public callers can no longer read customer name/phone/address with just an order id.
+- **Reliable brute-force lockout**: mounted `uvicorn.middleware.proxy_headers.ProxyHeadersMiddleware` so `request.client.host` becomes the real client IP (via `X-Forwarded-For`). Removed the ad-hoc `_client_ip` helper. Verified: 6th attempt now reliably returns 429 (was flaky in iter-4). Also: lockout now resets after `locked_until` expires (fresh 5-strike grace window).
+- **Dropped startup `backfill_orders`**: lifespan only runs `ensure_indexes`, `seed_products`, `seed_settings`, `seed_admin` now. Boot is O(1). Standalone `/app/backend/scripts/migrate_orders.py` kept for any future legacy import.
+- **Structured event logs**: consistent `[ftf-event]` prefix for `login_success`, `login_failed`, `login_locked`, `order_created`, `order_status_changed`. Ready for Datadog/Sentry/CloudWatch filtering when observability is plugged in.
+- **Tests**: iteration_5 — **58/58 backend** (frontend skipped by request — no frontend changes). Per-IP-not-per-username lockout isolation explicitly verified.
 
 ## Backlog
 ### P0 (before first launch event)
