@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.base import BaseHTTPMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 # ---------- Config ----------
 MONGO_URL = os.environ["MONGO_URL"]
@@ -81,20 +82,6 @@ async def get_current_admin(request: Request) -> dict:
 
 
 # ---------- Brute force ----------
-def _client_ip(request: Request) -> str:
-    # Behind a proxy/ingress request.client.host is the proxy IP and rotates per replica.
-    # Trust the left-most X-Forwarded-For entry when present so the counter is stable per real client.
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        ip = xff.split(",")[0].strip()
-        if ip:
-            return ip
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip:
-        return real_ip.strip()
-    return request.client.host if request.client else "unknown"
-
-
 async def _bf_key(ip: str, username: str) -> str:
     return f"{ip}:{username.lower()}"
 
@@ -118,6 +105,9 @@ async def bf_register_failure(ip: str, username: str) -> None:
     update = {"failures": failures, "last_attempt": now.isoformat()}
     if failures >= BRUTE_MAX_FAILS:
         update["locked_until"] = (now + timedelta(minutes=BRUTE_LOCK_MINUTES)).isoformat()
+        logger.warning(
+            "[ftf-event] login_locked ip=%s username=%s failures=%d", ip, username, failures
+        )
     await db.login_attempts.update_one(
         {"identifier": key},
         {"$set": update, "$setOnInsert": {"identifier": key}},
@@ -388,12 +378,17 @@ async def lifespan(app: FastAPI):
     await seed_products()
     await seed_settings()
     await seed_admin()
-    await backfill_orders()
+    # One-shot backfill_orders has been removed from startup now that prod data is migrated.
+    # Run `python -m scripts.migrate_orders` manually if you ever import legacy data again.
     yield
     client.close()
 
 
 app = FastAPI(title="From The Farmer API", lifespan=lifespan)
+
+# Trust X-Forwarded-For / X-Real-IP from the ingress so request.client.host is the real client.
+# This lets brute-force lockouts and audit logs key on the actual caller rather than the proxy pod IP.
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 
 # ---------- Security headers (CSP etc) ----------
@@ -542,14 +537,26 @@ async def create_order_request(payload: OrderRequestCreate):
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.orders.insert_one({**order})
+    logger.info(
+        "[ftf-event] order_created id=%s total=%d items=%d",
+        order["id"], order["total"], len(items),
+    )
     return order
 
 
-@api_router.get("/orders/{order_id}", response_model=OrderRequest)
+@api_router.get(
+    "/orders/{order_id}",
+    response_model=OrderRequest,
+    dependencies=[Depends(get_current_admin)],
+)
 async def get_order(order_id: str):
     item = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not item:
         raise HTTPException(status_code=404, detail="Order not found")
+    if "subtotal" not in item:
+        item["subtotal"] = item.get("total", 0)
+    if "delivery_fee" not in item:
+        item["delivery_fee"] = 0
     return item
 
 
@@ -572,7 +579,7 @@ def _clear_session_cookie(response: Response) -> None:
 
 @api_router.post("/auth/login", response_model=AdminMe)
 async def auth_login(payload: LoginInput, request: Request, response: Response):
-    ip = _client_ip(request)
+    ip = request.client.host if request.client else "unknown"
     username = payload.username.strip().lower()
 
     await bf_check(ip, username)
@@ -580,11 +587,13 @@ async def auth_login(payload: LoginInput, request: Request, response: Response):
     user = await db.users.find_one({"username": username})
     if not user or not verify_password(payload.password, user["password_hash"]):
         await bf_register_failure(ip, username)
+        logger.warning("[ftf-event] login_failed ip=%s username=%s", ip, username)
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     await bf_clear(ip, username)
     token = create_access_token(user["id"], user["username"])
     _set_session_cookie(response, token)
+    logger.info("[ftf-event] login_success ip=%s username=%s user_id=%s", ip, username, user["id"])
     return {"id": user["id"], "username": user["username"], "role": user.get("role", "admin")}
 
 
@@ -670,6 +679,10 @@ async def admin_update_order_status(order_id: str, payload: OrderStatusUpdate):
         result["subtotal"] = result.get("total", 0)
     if "delivery_fee" not in result:
         result["delivery_fee"] = 0
+    logger.info(
+        "[ftf-event] order_status_changed id=%s status=%s",
+        result["id"], result["status"],
+    )
     return result
 
 

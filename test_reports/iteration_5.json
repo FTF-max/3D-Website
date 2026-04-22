@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 5 backend testing complete. 58/58 pytest passed (12 in updated backend_test.py + 19 in test_admin_auth_cookie.py + 8 in test_admin_settings.py + 19 new in test_iteration5.py). All four iteration-5 tightenings verified end-to-end against the public preview URL: (1) GET /api/orders/{id} now requires the ftf_admin_session cookie — returns 401 without, 200 with valid cookie (and now includes subtotal+delivery_fee+total breakdown), 404 for unknown ids with valid cookie. (2) ProxyHeadersMiddleware works: 5 wrong logins for the same username with X-Forwarded-For: 5.6.7.X reliably trigger HTTP 429 on the 6th attempt (no flakiness this iteration vs iter-4 where it took up to 25 attempts), and a sixth attempt for the SAME username from a DIFFERENT XFF IP is correctly NOT locked (returns 401, not 429) — confirming per-{ip,username} keying. (3) Lifespan source no longer CALLS backfill_orders (only ensure_indexes/seed_products/seed_settings/seed_admin); recent backend.err.log after latest restart contains no 'Back-filled' line. (4) Structured [ftf-event] logs verified for login_failed, login_locked (failures=5), login_success (with user_id), order_created (id, total, items count) and order_status_changed (id, status). Standalone /app/backend/scripts/migrate_orders.py still runs cleanly via `python -m scripts.migrate_orders` (exit 0, prints 'done. migrated N order(s).'). Iteration-4 admin endpoints unchanged: PATCH /api/products/{id}, PATCH /api/settings, GET /api/admin/orders, PATCH /api/admin/orders/{id}/status, GET /api/products?include_inactive=true all 401 without cookie / 200 with cookie. Server-side price integrity still enforced (client-supplied price field stripped). Security headers (CSP, X-Frame-Options:DENY, X-Content-Type-Options:nosniff, Referrer-Policy:strict-origin-when-cross-origin) present on every response.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration5.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_admin_auth_cookie.py",
+    "/app/backend/tests/test_admin_settings.py",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "ProxyHeadersMiddleware is mounted with trusted_hosts='*' — fine for managed kubernetes ingress where the only ingress path sets XFF, but in any environment where the pod is reachable directly from an untrusted network this would let any caller spoof X-Forwarded-For and bypass the per-IP brute-force lockout. Worth tightening trusted_hosts to the ingress CIDR if/when the deploy topology changes.",
+    "bf_register_failure does NOT reset failures count when the existing lock has expired (locked_until in the past). After 15 minutes the next failure becomes failures=6 and immediately lock-extends without a fresh 5-strike grace. Minor — a fresh attacker burst from the same IP just gets one shot before re-lock — but worth a comment or explicit reset.",
+    "Logger uses %-style formatting in calls like logger.warning('[ftf-event] login_failed ip=%s username=%s', ip, username) which is correct, but the username is logged as the lowercased form (after .strip().lower()). Consumers searching for the case-preserved input won't find it — document or log both the raw and normalized values.",
+    "GET /api/orders/{id} now correctly requires admin auth (PII fix), but the public POST /api/orders/request still returns the full order object including the new subtotal/delivery_fee/total to the unauthenticated caller. That's expected (caller just placed it) — but worth confirming the WhatsApp confirmation flow doesn't leak the order id into a URL that could be guessed/scraped.",
+    "lifespan still IMPORTS backfill_orders even though it no longer calls it (the function is still defined in server.py at lines 346-371). Dead code — fine for now since migrate_orders.py also has its own copy, but consider removing the function from server.py and keeping only the standalone script."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration5.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/iteration_5.json",
+    "/app/test_reports/pytest/pytest_results.xml",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "success_rate": {"backend": "100% (58/58)", "frontend": "skipped per request"},
+  "test_credentials": "admin / fromthefarmer-2026 (cookie ftf_admin_session, JWT HS256, 24h, HttpOnly+Secure+SameSite=Lax). No legacy X-Admin-Token.",
+  "seed_data_creation": "Used existing 11 seeded products + singleton settings. Created TEST_-prefixed orders (TEST_Iter5_OrderAuth x3, TEST_Iter5_EventLog, TEST_Iter5_Tamper). Brute-force tests use TEST_xff_*/TEST_perip_*/TEST_evlogfail_*/TEST_evlock_* dummy usernames with synthetic XFF IPs (5.6.7.X, 6.7.8.X, 7.7.7.X, 8.8.8.X, 9.10.11.X) — these only touch login_attempts collection and never create real users. Admin password rotated by seed_admin only if .env ADMIN_PASSWORD changes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iteration 5 added per-IP brute-force keyed on real client IP via uvicorn ProxyHeadersMiddleware (trusted_hosts='*'). To inject a synthetic client IP for tests, send `X-Forwarded-For: a.b.c.d` header and request.client.host inside the handler will be that value (verified by 6th-attempt-429-reliably and per-IP-not-per-username tests). Iteration-5 also moved /api/orders/{id} behind admin cookie — backend_test.py was updated to use a new `admin_session` fixture; existing `session` fixture only covers public endpoints. Structured [ftf-event] log lines now appear at WARNING (login_failed, login_locked) or INFO (login_success, order_created, order_status_changed) levels in /var/log/supervisor/backend.err.log (uvicorn writes everything to .err.log). When grepping for usernames in logs, remember they are lowercased before logging.",
+  "rca of the issue": "No issues to RCA in iteration-5. Iter-4's flaky 6th-attempt-429 (caused by request.client.host being the rotating proxy/pod IP behind multi-replica ingress) is fully resolved by mounting starlette/uvicorn ProxyHeadersMiddleware which rewrites request.client.host from X-Forwarded-For. Verified by: (a) deterministic 5x401 + 1x429 with same XFF, (b) per-IP-not-per-username isolation test."
+}
