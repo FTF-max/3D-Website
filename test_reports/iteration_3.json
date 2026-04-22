@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 3 complete. Backend: 37/37 pytest cases passed (11 root + 8 settings + 18 new admin-auth/price-integrity). All admin endpoints correctly enforce X-Admin-Token: return 401 without token or with wrong token, 200 with 'ftf-admin-7842'. Server-side price integrity verified — POST /api/orders/request with bogus price=1 returns subtotal computed from DB price (e.g. 185*2=370, not 1*2=2). Unknown product_id -> 400, inactive product -> 400 (verified by toggling via admin PATCH then restoring). Response now contains subtotal, delivery_fee, total. Admin orders endpoint returns list sorted desc by created_at with all required fields; status PATCH accepts requested/confirmed/delivered/cancelled and rejects invalid with 422. Frontend: /admin login gate works (wrong token shows admin-login-error, correct token reaches admin-page and saves localStorage 'ftf_admin_token_v1'), orders section renders list with 9 live orders, clicking order-confirm-{id} changed pill to 'confirmed' and hid Confirm button, admin-orders-refresh works, admin-logout clears token and returns to admin-login-screen. Intercepted window.open confirms WhatsApp order flow end-to-end: POST /api/orders/request returns server-authoritative {subtotal:185, delivery_fee:60, total:245} and the wa.me/917842938998 URL carries a message with matching Subtotal/Delivery/Total lines plus Order ref: #<short-id>. Zero console errors on the regression flow.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_admin_settings.py",
+    "/app/backend/tests/test_admin_auth.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "verify_admin refuses when ADMIN_TOKEN env var is empty (returns 500) — good fail-fast, but worth surfacing a clearer log/alert if container starts without it.",
+    "ADMIN_TOKEN is a single shared secret transmitted via a custom header. Fine for an MVP admin console, but for production recommend moving to short-lived JWT / signed cookie + a proper user table so token rotation doesn't require re-deploying every admin device.",
+    "Admin token is persisted in localStorage (ftf_admin_token_v1). Any XSS on the site would leak it. Mitigations: set CSP, use an httpOnly session cookie, or at least move token to sessionStorage so it dies with the tab.",
+    "POST /api/orders/request silently strips unknown fields from OrderItemInput (price, name, unit). That's the correct 'trust the server' behaviour, but consider adding a 422 when the client sends suspicious extras in strict mode so tampering attempts are visible in logs.",
+    "GET /api/admin/orders back-fills subtotal/delivery_fee for legacy orders on read — safe, but consider a one-shot migration script so every document is consistent.",
+    "Seed is still insert-only (runs when collection empty); SEED_PRODUCTS edits won't propagate to existing DBs.",
+    "@app.on_event('startup'/'shutdown') is deprecated in FastAPI 0.100+ — migrate to lifespan context manager.",
+    "OrderCard formats created_at with toLocaleString('en-IN', { dateStyle, timeStyle }) — Safari <14 doesn't support dateStyle/timeStyle; low risk but worth knowing.",
+    "adminApi interceptor reads localStorage on every request — fine, but will return no header if token was cleared in another tab, leading to 401 instead of a forced logout. loadAll() already handles 401 via onLogout; good.",
+    "WhatsAppOrderDialog now opens a blank tab synchronously (user-gesture safe) then rewrites its location — nice fix for Safari popup blocker noted in iteration 2."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py",
+    "/app/backend/tests/test_admin_settings.py",
+    "/app/backend/tests/test_admin_auth.py",
+    "/app/test_reports/iteration_3.json",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "success_rate": {"backend": "100% (37/37)", "frontend": "100%"},
+  "test_credentials": "ADMIN_TOKEN='ftf-admin-7842' — read from /app/backend/.env. Frontend login via /admin form or localStorage.setItem('ftf_admin_token_v1','ftf-admin-7842').",
+  "seed_data_creation": "Existing seeded 11 products + default settings reused. During tests: patched sona-masoori-rice price (+1 then restored), toggled moong-dal is_active off/on, toggled sona-masoori-rice stock/active (restored), temporarily changed delivery_fee (restored). Several TEST_-prefixed orders created (TEST_Ravi Kumar, TEST_SortCheck x2, TEST_PriceTamper, TEST_InactiveOrder, TEST_FieldsCheck, TEST_WA Regression) — confirmed one of them via admin UI.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 3 adds auth. All admin calls need header X-Admin-Token: ftf-admin-7842 (or localStorage 'ftf_admin_token_v1' for browser). GET /api/products?include_inactive=true is admin-only. POST /api/orders/request now re-fetches prices from DB (OrderItemInput only has product_id + quantity; extras silently ignored). Response adds subtotal and delivery_fee. New testids on /admin: admin-login-screen, admin-token-input, admin-login-submit, admin-login-error, admin-logout, admin-orders-list, admin-orders-empty, admin-orders-refresh, order-row-{id}, order-status-{id}, order-confirm-{id}, order-deliver-{id}, order-cancel-{id}. Existing testids from iter2 still work. Regression test file for this round: /app/backend/tests/test_admin_auth.py.",
+  "rca of the issue": "N/A — no failures."
+}

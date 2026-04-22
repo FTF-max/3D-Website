@@ -65,25 +65,30 @@ def test_get_product_invalid_slug_404(session):
 
 
 # ---------- Orders ----------
-def _sample_payload():
+def _sample_payload(session):
+    sona = session.get(f"{API}/products/sona-masoori-rice").json()
+    toor = session.get(f"{API}/products/toor-dal").json()
     return {
         "customer_name": "TEST_Ravi Kumar",
         "phone": "9876543210",
         "address": "12, MG Road, Bengaluru 560001",
         "notes": "Deliver evening",
         "items": [
-            {"product_id": "p1", "name": "Sona Masoori Rice", "price": 185, "quantity": 2, "unit": "5 kg"},
-            {"product_id": "p2", "name": "Toor Dal", "price": 230, "quantity": 1, "unit": "1 kg"},
+            {"product_id": sona["id"], "quantity": 2},
+            {"product_id": toor["id"], "quantity": 1},
         ],
-    }
+    }, sona["price"], toor["price"]
 
 def test_create_order_success_and_total(session):
-    payload = _sample_payload()
+    payload, sp, tp = _sample_payload(session)
     r = session.post(f"{API}/orders/request", json=payload)
     assert r.status_code == 200, r.text
     o = r.json()
     assert "id" in o and o["id"]
-    assert o["total"] == 185*2 + 230*1
+    assert o["subtotal"] == sp*2 + tp*1
+    # Under threshold 999 -> fee 60 applies
+    assert o["delivery_fee"] in (0, 60)
+    assert o["total"] == o["subtotal"] + o["delivery_fee"]
     assert o["status"] == "requested"
     assert o["customer_name"] == payload["customer_name"]
     pytest.shared_order_id = o["id"]
@@ -98,7 +103,7 @@ def test_get_created_order(session):
     assert len(o["items"]) == 2
 
 def test_create_order_empty_items_400(session):
-    payload = _sample_payload()
+    payload, _, _ = _sample_payload(session)
     payload["items"] = []
     r = session.post(f"{API}/orders/request", json=payload)
     assert r.status_code == 400

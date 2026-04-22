@@ -10,7 +10,7 @@ API = f"{BASE_URL}/api"
 @pytest.fixture(scope="module")
 def session():
     s = requests.Session()
-    s.headers.update({"Content-Type": "application/json"})
+    s.headers.update({"Content-Type": "application/json", "X-Admin-Token": "ftf-admin-7842"})
     return s
 
 

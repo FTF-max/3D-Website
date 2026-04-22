@@ -14,7 +14,7 @@ const initial = { customer_name: "", phone: "", address: "" };
 
 const sanitizePhone = (num) => (num || "").replace(/[^\d]/g, "");
 
-const buildMessage = ({ items, customer, subtotal, delivery, grandTotal }) => {
+const buildMessage = ({ items, customer, subtotal, delivery, grandTotal, orderId }) => {
   const lines = [];
   lines.push("Hi, I'd like to place an order from From The Farmer:");
   lines.push("");
@@ -30,6 +30,7 @@ const buildMessage = ({ items, customer, subtotal, delivery, grandTotal }) => {
   lines.push(`Name: ${customer.customer_name}`);
   lines.push(`Phone: ${customer.phone}`);
   lines.push(`Address: ${customer.address}`);
+  if (orderId) lines.push(`Order ref: #${orderId.slice(0, 8)}`);
   lines.push("");
   lines.push("Please confirm availability and delivery.");
   return lines.join("\n");
@@ -54,42 +55,52 @@ const WhatsAppOrderDialog = ({ open, onOpenChange, settings, delivery, grandTota
     if (!valid) return;
     setSubmitting(true);
 
-    // Build URL and open WhatsApp SYNCHRONOUSLY first — preserves user-gesture
-    // so Safari/strict popup blockers don't kill the tab.
-    const message = buildMessage({
-      items,
-      customer: form,
-      subtotal: totals.subtotal,
-      delivery,
-      grandTotal,
-    });
+    // Open an intermediate tab synchronously to preserve the user gesture (Safari popup-block safe).
+    const newTab = window.open("about:blank", "_blank", "noopener,noreferrer");
     const waNumber = sanitizePhone(settings.whatsapp_number);
-    const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
-    window.open(waUrl, "_blank", "noopener,noreferrer");
 
-    // Record order in the background (non-blocking).
-    submitOrderRequest({
-      ...form,
-      notes: `WhatsApp order · delivery ₹${delivery} · grand total ₹${grandTotal}`,
-      items: items.map((i) => ({
-        product_id: i.product_id,
-        name: i.name,
-        price: i.price,
-        quantity: i.quantity,
-        unit: i.unit,
-      })),
-    }).catch(() => {
-      // WA flow is the source of truth; ignore DB write failures.
-    });
+    try {
+      const order = await submitOrderRequest({
+        ...form,
+        notes: `WhatsApp order`,
+        items: items.map((i) => ({
+          product_id: i.product_id,
+          quantity: i.quantity,
+        })),
+      });
 
-    toast.success("Opening WhatsApp", {
-      description: "Send the message to confirm your order.",
-    });
-    clear();
-    setForm(initial);
-    onOpenChange(false);
-    setIsOpen(false);
-    setSubmitting(false);
+      // Use server-authoritative totals & items for the final WhatsApp message.
+      const message = buildMessage({
+        items: order.items,
+        customer: form,
+        subtotal: order.subtotal,
+        delivery: order.delivery_fee,
+        grandTotal: order.total,
+        orderId: order.id,
+      });
+      const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
+
+      if (newTab && !newTab.closed) {
+        newTab.location.href = waUrl;
+      } else {
+        window.location.href = waUrl;
+      }
+
+      toast.success("Opening WhatsApp", {
+        description: "Send the message to confirm your order.",
+      });
+      clear();
+      setForm(initial);
+      onOpenChange(false);
+      setIsOpen(false);
+    } catch (err) {
+      if (newTab && !newTab.closed) newTab.close();
+      toast.error("Could not place order", {
+        description: err?.response?.data?.detail || "Please try again.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

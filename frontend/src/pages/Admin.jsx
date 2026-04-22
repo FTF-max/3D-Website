@@ -1,7 +1,86 @@
 import { useEffect, useState } from "react";
-import { fetchProducts, fetchSettings, updateProduct, updateSettings } from "@/lib/api";
+import {
+  adminListProducts,
+  adminListOrders,
+  fetchSettings,
+  adminUpdateProduct,
+  adminUpdateSettings,
+  adminUpdateOrderStatus,
+  adminLogin,
+  saveAdminToken,
+  clearAdminToken,
+  hasAdminToken,
+} from "@/lib/api";
 import { toast } from "sonner";
+import { LogOut, RefreshCw } from "lucide-react";
 
+/* -------------------- Login -------------------- */
+const AdminLogin = ({ onSuccess }) => {
+  const [token, setToken] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await adminLogin(token.trim());
+      saveAdminToken(token.trim());
+      toast.success("Signed in");
+      onSuccess();
+    } catch {
+      setError("Invalid admin token.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className="pt-32 min-h-[80vh] bg-[#F7F4F0] px-6"
+      data-testid="admin-login-screen"
+    >
+      <div className="max-w-md mx-auto bg-[#FAF7F2] border border-[#E8E2D9] p-8 shadow-sm">
+        <div className="label-eyebrow">Admin</div>
+        <h1 className="font-serif-display text-[#3E2723] text-3xl mt-3">Sign in</h1>
+        <p className="mt-3 text-sm text-[#8B7355]">
+          Enter the admin token to access inventory &amp; orders.
+        </p>
+        <form onSubmit={onSubmit} className="mt-6 space-y-4">
+          <div>
+            <label className="label-eyebrow block mb-2">Token</label>
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              data-testid="admin-token-input"
+              required
+              autoFocus
+              className="w-full bg-[#F7F4F0] border border-[#E8E2D9] focus:border-[#4A5D23] focus:outline-none px-4 py-3 text-[#3E2723] transition"
+              placeholder="Enter admin token"
+            />
+          </div>
+          {error && (
+            <p className="text-sm text-[#C45A45]" data-testid="admin-login-error">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={loading || !token.trim()}
+            data-testid="admin-login-submit"
+            className="w-full pill-btn disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? "Signing in..." : "Sign in"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------- Product row -------------------- */
 const AdminRow = ({ product, onSaved }) => {
   const [price, setPrice] = useState(product.price);
   const [stock, setStock] = useState(product.stock_qty ?? 0);
@@ -9,14 +88,14 @@ const AdminRow = ({ product, onSaved }) => {
   const [saving, setSaving] = useState(false);
 
   const dirty =
-    price !== product.price ||
-    stock !== (product.stock_qty ?? 0) ||
+    Number(price) !== product.price ||
+    Number(stock) !== (product.stock_qty ?? 0) ||
     active !== (product.is_active !== false);
 
   const onSave = async () => {
     setSaving(true);
     try {
-      const updated = await updateProduct(product.id, {
+      const updated = await adminUpdateProduct(product.id, {
         price: Number(price),
         stock_qty: Number(stock),
         is_active: active,
@@ -37,7 +116,9 @@ const AdminRow = ({ product, onSaved }) => {
     >
       <td className="px-4 py-3 text-sm text-[#3E2723]">
         <div className="font-medium">{product.name}</div>
-        <div className="text-xs text-[#8B7355]">{product.farmer_name} · {product.village}</div>
+        <div className="text-xs text-[#8B7355]">
+          {product.farmer_name} · {product.village}
+        </div>
       </td>
       <td className="px-4 py-3">
         <input
@@ -80,38 +161,199 @@ const AdminRow = ({ product, onSaved }) => {
   );
 };
 
-const Admin = () => {
+/* -------------------- Orders row -------------------- */
+const STATUS_COLORS = {
+  requested: "bg-[#DDA77B] text-[#3E2723]",
+  confirmed: "bg-[#4A5D23] text-[#F7F4F0]",
+  delivered: "bg-[#3E2723] text-[#F7F4F0]",
+  cancelled: "bg-[#C45A45] text-[#F7F4F0]",
+};
+
+const OrderCard = ({ order, onStatusChange }) => {
+  const [busy, setBusy] = useState(null);
+  const updateStatus = async (status) => {
+    setBusy(status);
+    try {
+      const updated = await adminUpdateOrderStatus(order.id, status);
+      onStatusChange(updated);
+      toast.success(`Marked ${status}`);
+    } catch {
+      toast.error("Could not update status");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const created = new Date(order.created_at);
+  const when =
+    isNaN(created.getTime())
+      ? order.created_at
+      : created.toLocaleString("en-IN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+        });
+
+  return (
+    <div
+      data-testid={`order-row-${order.id}`}
+      className="border border-[#E8E2D9] bg-[#FAF7F2] p-5"
+    >
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="min-w-0">
+          <div className="font-serif-display text-xl text-[#3E2723]">
+            {order.customer_name}
+          </div>
+          <div className="text-xs text-[#8B7355] mt-0.5">
+            {when} · #{order.id.slice(0, 8)}
+          </div>
+          <div className="text-sm text-[#3E2723] mt-2">
+            <span className="font-medium">Phone:</span>{" "}
+            <a
+              href={`tel:${order.phone}`}
+              className="underline decoration-[#DDA77B] underline-offset-2"
+            >
+              {order.phone}
+            </a>
+          </div>
+          <div className="text-sm text-[#3E2723] mt-1">
+            <span className="font-medium">Address:</span> {order.address}
+          </div>
+          {order.notes && (
+            <div className="text-xs text-[#8B7355] mt-1 italic">{order.notes}</div>
+          )}
+        </div>
+        <div className="flex flex-col items-end gap-2">
+          <span
+            data-testid={`order-status-${order.id}`}
+            className={`px-3 py-1 text-[11px] tracking-[0.2em] uppercase font-semibold ${
+              STATUS_COLORS[order.status] || "bg-[#E8E2D9] text-[#3E2723]"
+            }`}
+          >
+            {order.status}
+          </span>
+          <div className="text-right">
+            <div className="text-[11px] text-[#8B7355] uppercase tracking-wider">
+              Total
+            </div>
+            <div className="text-lg font-medium text-[#3E2723]">₹{order.total}</div>
+          </div>
+        </div>
+      </div>
+
+      <ul className="mt-4 divide-y divide-[#E8E2D9] border-t border-[#E8E2D9]">
+        {order.items.map((i, idx) => (
+          <li
+            key={`${order.id}-${idx}`}
+            className="flex justify-between py-2 text-sm text-[#3E2723]"
+          >
+            <span>
+              {i.name} <span className="text-[#8B7355]">× {i.quantity}</span>
+              <span className="text-[11px] text-[#8B7355] ml-2">({i.unit})</span>
+            </span>
+            <span>₹{i.price * i.quantity}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-4 flex items-center justify-between gap-3 flex-wrap text-xs text-[#8B7355]">
+        <div>
+          Subtotal ₹{order.subtotal} · Delivery{" "}
+          {order.delivery_fee === 0 ? "Free" : `₹${order.delivery_fee}`}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          {order.status !== "confirmed" && (
+            <button
+              onClick={() => updateStatus("confirmed")}
+              disabled={busy !== null}
+              data-testid={`order-confirm-${order.id}`}
+              className="px-3 py-1.5 text-[11px] uppercase tracking-wider rounded-full border border-[#4A5D23] text-[#4A5D23] hover:bg-[#4A5D23] hover:text-[#F7F4F0] transition disabled:opacity-40"
+            >
+              {busy === "confirmed" ? "..." : "Confirm"}
+            </button>
+          )}
+          {order.status !== "delivered" && (
+            <button
+              onClick={() => updateStatus("delivered")}
+              disabled={busy !== null}
+              data-testid={`order-deliver-${order.id}`}
+              className="px-3 py-1.5 text-[11px] uppercase tracking-wider rounded-full border border-[#3E2723] text-[#3E2723] hover:bg-[#3E2723] hover:text-[#F7F4F0] transition disabled:opacity-40"
+            >
+              {busy === "delivered" ? "..." : "Delivered"}
+            </button>
+          )}
+          {order.status !== "cancelled" && (
+            <button
+              onClick={() => updateStatus("cancelled")}
+              disabled={busy !== null}
+              data-testid={`order-cancel-${order.id}`}
+              className="px-3 py-1.5 text-[11px] uppercase tracking-wider rounded-full border border-[#C45A45] text-[#C45A45] hover:bg-[#C45A45] hover:text-[#F7F4F0] transition disabled:opacity-40"
+            >
+              {busy === "cancelled" ? "..." : "Cancel"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* -------------------- Dashboard -------------------- */
+const AdminDashboard = ({ onLogout }) => {
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [settings, setSettings] = useState(null);
   const [settingsDraft, setSettingsDraft] = useState(null);
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [reloadingOrders, setReloadingOrders] = useState(false);
 
-  const load = async () => {
+  const loadAll = async () => {
     setLoading(true);
-    const [p, s] = await Promise.all([
-      fetchProducts({ include_inactive: true }),
-      fetchSettings(),
-    ]);
-    setProducts(p);
-    setSettings(s);
-    setSettingsDraft(s);
-    setLoading(false);
+    try {
+      const [p, s, o] = await Promise.all([
+        adminListProducts(),
+        fetchSettings(),
+        adminListOrders({ limit: 50 }),
+      ]);
+      setProducts(p);
+      setSettings(s);
+      setSettingsDraft(s);
+      setOrders(o);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        toast.error("Session expired");
+        onLogout();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const reloadOrders = async () => {
+    setReloadingOrders(true);
+    try {
+      const o = await adminListOrders({ limit: 50 });
+      setOrders(o);
+    } finally {
+      setReloadingOrders(false);
+    }
   };
 
   useEffect(() => {
-    load();
+    loadAll();
   }, []);
 
-  const onProductSaved = (updated) => {
+  const onProductSaved = (updated) =>
     setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-  };
+
+  const onOrderChanged = (updated) =>
+    setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
 
   const onSettingsSave = async (e) => {
     e.preventDefault();
     setSavingSettings(true);
     try {
-      const updated = await updateSettings({
+      const updated = await adminUpdateSettings({
         free_delivery_threshold: Number(settingsDraft.free_delivery_threshold),
         delivery_fee: Number(settingsDraft.delivery_fee),
         whatsapp_number: settingsDraft.whatsapp_number.trim(),
@@ -119,7 +361,7 @@ const Admin = () => {
       setSettings(updated);
       setSettingsDraft(updated);
       toast.success("Settings saved");
-    } catch (err) {
+    } catch {
       toast.error("Could not save settings");
     } finally {
       setSavingSettings(false);
@@ -144,22 +386,75 @@ const Admin = () => {
       Number(settingsDraft.delivery_fee) !== settings.delivery_fee ||
       settingsDraft.whatsapp_number !== settings.whatsapp_number);
 
+  const pendingCount = orders.filter((o) => o.status === "requested").length;
+
   return (
     <div
       data-testid="admin-page"
       className="pt-28 md:pt-32 pb-20 bg-[#F7F4F0] min-h-screen"
     >
       <div className="max-w-[1400px] mx-auto px-6 md:px-12">
-        <div className="label-eyebrow">Admin</div>
-        <h1 className="font-serif-display text-[#3E2723] text-4xl md:text-5xl leading-[1] mt-3">
-          Farm control room.
-        </h1>
-        <p className="mt-3 text-sm text-[#8B7355]">
-          Quick inventory &amp; delivery settings. MVP — no auth.
-        </p>
+        <div className="flex items-start justify-between flex-wrap gap-4">
+          <div>
+            <div className="label-eyebrow">Admin</div>
+            <h1 className="font-serif-display text-[#3E2723] text-4xl md:text-5xl leading-[1] mt-3">
+              Farm control room.
+            </h1>
+            <p className="mt-3 text-sm text-[#8B7355]">
+              Orders · inventory · delivery settings.
+            </p>
+          </div>
+          <button
+            onClick={onLogout}
+            data-testid="admin-logout"
+            className="inline-flex items-center gap-2 px-4 py-2 border border-[#3E2723] text-[#3E2723] text-xs uppercase tracking-wider rounded-full hover:bg-[#3E2723] hover:text-[#F7F4F0] transition"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign out
+          </button>
+        </div>
+
+        {/* Orders */}
+        <section className="mt-10">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <div className="label-eyebrow">Incoming orders</div>
+              <h2 className="font-serif-display text-[#3E2723] text-2xl mt-1">
+                {orders.length} orders · {pendingCount} pending
+              </h2>
+            </div>
+            <button
+              onClick={reloadOrders}
+              disabled={reloadingOrders}
+              data-testid="admin-orders-refresh"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-wider text-[#3E2723] border border-[#E8E2D9] rounded-full hover:bg-[#FAF7F2] disabled:opacity-40"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${reloadingOrders ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </button>
+          </div>
+          {orders.length === 0 ? (
+            <div
+              className="bg-[#FAF7F2] border border-[#E8E2D9] p-8 text-center text-[#8B7355] text-sm"
+              data-testid="admin-orders-empty"
+            >
+              No orders yet. They&rsquo;ll appear here the moment a customer sends one via WhatsApp.
+            </div>
+          ) : (
+            <div
+              className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+              data-testid="admin-orders-list"
+            >
+              {orders.map((o) => (
+                <OrderCard key={o.id} order={o} onStatusChange={onOrderChanged} />
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Settings */}
-        <section className="mt-10 bg-[#FAF7F2] border border-[#E8E2D9] p-6 md:p-8 shadow-sm">
+        <section className="mt-12 bg-[#FAF7F2] border border-[#E8E2D9] p-6 md:p-8 shadow-sm">
           <div className="label-eyebrow">Delivery &amp; WhatsApp</div>
           <form
             onSubmit={onSettingsSave}
@@ -205,7 +500,10 @@ const Admin = () => {
                 type="text"
                 value={settingsDraft.whatsapp_number}
                 onChange={(e) =>
-                  setSettingsDraft({ ...settingsDraft, whatsapp_number: e.target.value })
+                  setSettingsDraft({
+                    ...settingsDraft,
+                    whatsapp_number: e.target.value,
+                  })
                 }
                 data-testid="admin-whatsapp"
                 className="w-full bg-[#F7F4F0] border border-[#E8E2D9] px-3 py-2 text-sm focus:border-[#4A5D23] focus:outline-none"
@@ -254,6 +552,19 @@ const Admin = () => {
       </div>
     </div>
   );
+};
+
+/* -------------------- Gate -------------------- */
+const Admin = () => {
+  const [authed, setAuthed] = useState(hasAdminToken());
+
+  const logout = () => {
+    clearAdminToken();
+    setAuthed(false);
+  };
+
+  if (!authed) return <AdminLogin onSuccess={() => setAuthed(true)} />;
+  return <AdminDashboard onLogout={logout} />;
 };
 
 export default Admin;

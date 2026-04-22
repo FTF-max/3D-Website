@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Header, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -17,11 +17,22 @@ mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
+ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+
 app = FastAPI(title="From The Farmer API")
 api_router = APIRouter(prefix="/api")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+
+# ---------- Auth ----------
+async def verify_admin(x_admin_token: Optional[str] = Header(default=None)):
+    if not ADMIN_TOKEN:
+        raise HTTPException(status_code=500, detail="Admin token not configured")
+    if not x_admin_token or x_admin_token != ADMIN_TOKEN:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return True
 
 
 # ---------- Models ----------
@@ -66,6 +77,11 @@ class SettingsUpdate(BaseModel):
     whatsapp_number: Optional[str] = None
 
 
+class OrderItemInput(BaseModel):
+    product_id: str
+    quantity: int = Field(..., ge=1, le=200)
+
+
 class OrderItem(BaseModel):
     product_id: str
     name: str
@@ -79,7 +95,7 @@ class OrderRequestCreate(BaseModel):
     phone: str = Field(..., min_length=7, max_length=20)
     address: str = Field(..., min_length=5, max_length=300)
     notes: Optional[str] = Field(default="", max_length=500)
-    items: List[OrderItem]
+    items: List[OrderItemInput]
 
 
 class OrderRequest(BaseModel):
@@ -90,9 +106,15 @@ class OrderRequest(BaseModel):
     address: str
     notes: str
     items: List[OrderItem]
+    subtotal: int
+    delivery_fee: int
     total: int
     status: str
     created_at: str
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str = Field(..., pattern="^(requested|confirmed|delivered|cancelled)$")
 
 
 # ---------- Seed data ----------
@@ -193,16 +215,25 @@ async def seed():
         logger.info("Seeded default settings")
 
 
-# ---------- Routes ----------
+# ---------- Public Routes ----------
 @api_router.get("/")
 async def root():
     return {"message": "From The Farmer API", "status": "ok"}
 
 
 @api_router.get("/products", response_model=List[Product])
-async def list_products(zone: Optional[str] = None, category: Optional[str] = None, include_inactive: bool = False):
+async def list_products(
+    zone: Optional[str] = None,
+    category: Optional[str] = None,
+    include_inactive: bool = False,
+    x_admin_token: Optional[str] = Header(default=None),
+):
     q = {}
-    if not include_inactive:
+    if include_inactive:
+        # Protected: only admin can list inactive products.
+        if not ADMIN_TOKEN or x_admin_token != ADMIN_TOKEN:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+    else:
         q["is_active"] = True
     if zone:
         q["zone"] = zone
@@ -220,7 +251,86 @@ async def get_product(slug: str):
     return item
 
 
-@api_router.patch("/products/{product_id}", response_model=Product)
+@api_router.get("/settings", response_model=Settings)
+async def get_settings():
+    s = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0})
+    if not s:
+        raise HTTPException(status_code=404, detail="Settings not found")
+    return s
+
+
+@api_router.post("/orders/request", response_model=OrderRequest)
+async def create_order_request(payload: OrderRequestCreate):
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Cart cannot be empty")
+
+    # Re-fetch authoritative prices from DB — ignore any client-supplied price.
+    product_ids = [i.product_id for i in payload.items]
+    products = await db.products.find(
+        {"id": {"$in": product_ids}}, {"_id": 0}
+    ).to_list(len(product_ids))
+    pmap = {p["id"]: p for p in products}
+
+    missing = [pid for pid in product_ids if pid not in pmap]
+    if missing:
+        raise HTTPException(status_code=400, detail=f"Unknown product(s): {missing}")
+
+    inactive = [p["name"] for p in products if not p.get("is_active", True)]
+    if inactive:
+        raise HTTPException(status_code=400, detail=f"Inactive product(s): {inactive}")
+
+    items: List[dict] = []
+    subtotal = 0
+    for i in payload.items:
+        p = pmap[i.product_id]
+        line = {
+            "product_id": p["id"],
+            "name": p["name"],
+            "price": int(p["price"]),
+            "quantity": i.quantity,
+            "unit": p["unit"],
+        }
+        subtotal += line["price"] * line["quantity"]
+        items.append(line)
+
+    settings_doc = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0}) or DEFAULT_SETTINGS
+    threshold = int(settings_doc["free_delivery_threshold"])
+    fee = int(settings_doc["delivery_fee"])
+    delivery_fee = 0 if subtotal >= threshold else fee
+    total = subtotal + delivery_fee
+
+    order = {
+        "id": str(uuid.uuid4()),
+        "customer_name": payload.customer_name.strip(),
+        "phone": payload.phone.strip(),
+        "address": payload.address.strip(),
+        "notes": (payload.notes or "").strip(),
+        "items": items,
+        "subtotal": subtotal,
+        "delivery_fee": delivery_fee,
+        "total": total,
+        "status": "requested",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.orders.insert_one({**order})
+    return order
+
+
+@api_router.get("/orders/{order_id}", response_model=OrderRequest)
+async def get_order(order_id: str):
+    item = await db.orders.find_one({"id": order_id}, {"_id": 0})
+    if not item:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return item
+
+
+# ---------- Admin Routes (protected) ----------
+@api_router.post("/admin/login")
+async def admin_login(_: bool = Depends(verify_admin)):
+    return {"ok": True}
+
+
+@api_router.patch("/products/{product_id}", response_model=Product, dependencies=[Depends(verify_admin)])
 async def update_product(product_id: str, payload: ProductUpdate):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
@@ -236,50 +346,58 @@ async def update_product(product_id: str, payload: ProductUpdate):
     return result
 
 
-@api_router.get("/settings", response_model=Settings)
-async def get_settings():
-    s = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0})
-    if not s:
-        raise HTTPException(status_code=404, detail="Settings not found")
-    return s
-
-
-@api_router.patch("/settings", response_model=Settings)
+@api_router.patch("/settings", response_model=Settings, dependencies=[Depends(verify_admin)])
 async def update_settings(payload: SettingsUpdate):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
         raise HTTPException(status_code=400, detail="No fields to update")
-    await db.settings.update_one({"id": "singleton"}, {"$set": update}, upsert=True)
+    await db.settings.update_one(
+        {"id": "singleton"},
+        {"$set": update, "$setOnInsert": {"id": "singleton"}},
+        upsert=True,
+    )
     s = await db.settings.find_one({"id": "singleton"}, {"_id": 0, "id": 0})
     return s
 
 
-@api_router.post("/orders/request", response_model=OrderRequest)
-async def create_order_request(payload: OrderRequestCreate):
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="Cart cannot be empty")
-    total = sum(i.price * i.quantity for i in payload.items)
-    order = {
-        "id": str(uuid.uuid4()),
-        "customer_name": payload.customer_name.strip(),
-        "phone": payload.phone.strip(),
-        "address": payload.address.strip(),
-        "notes": (payload.notes or "").strip(),
-        "items": [i.model_dump() for i in payload.items],
-        "total": total,
-        "status": "requested",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.orders.insert_one({**order})
-    return order
+@api_router.get("/admin/orders", response_model=List[OrderRequest], dependencies=[Depends(verify_admin)])
+async def admin_list_orders(status: Optional[str] = None, limit: int = 100):
+    q = {}
+    if status:
+        q["status"] = status
+    items = (
+        await db.orders.find(q, {"_id": 0})
+        .sort("created_at", -1)
+        .to_list(limit)
+    )
+    # Back-fill subtotal/delivery_fee for legacy orders missing those fields.
+    for o in items:
+        if "subtotal" not in o:
+            o["subtotal"] = o.get("total", 0)
+        if "delivery_fee" not in o:
+            o["delivery_fee"] = 0
+    return items
 
 
-@api_router.get("/orders/{order_id}", response_model=OrderRequest)
-async def get_order(order_id: str):
-    item = await db.orders.find_one({"id": order_id}, {"_id": 0})
-    if not item:
+@api_router.patch(
+    "/admin/orders/{order_id}/status",
+    response_model=OrderRequest,
+    dependencies=[Depends(verify_admin)],
+)
+async def admin_update_order_status(order_id: str, payload: OrderStatusUpdate):
+    result = await db.orders.find_one_and_update(
+        {"id": order_id},
+        {"$set": {"status": payload.status}},
+        projection={"_id": 0},
+        return_document=True,
+    )
+    if not result:
         raise HTTPException(status_code=404, detail="Order not found")
-    return item
+    if "subtotal" not in result:
+        result["subtotal"] = result.get("total", 0)
+    if "delivery_fee" not in result:
+        result["delivery_fee"] = 0
+    return result
 
 
 app.include_router(api_router)
