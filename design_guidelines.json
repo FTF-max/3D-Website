@@ -1,0 +1,122 @@
+{
+  "theme": "light",
+  "archetype": "1 (Organic & Earthy)",
+  "brand": "From The Farmer",
+  "typography": {
+    "heading_font": "Cormorant Garamond",
+    "body_font": "Manrope",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-light",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight",
+      "h3": "text-xl sm:text-2xl",
+      "h4": "text-lg sm:text-xl",
+      "body": "text-base leading-relaxed text-[#3E2723]/80",
+      "labels": "text-xs tracking-[0.2em] uppercase font-bold text-[#4A5D23]"
+    }
+  },
+  "colors": {
+    "background": {
+      "primary": "#F7F4F0",
+      "secondary": "#E8E2D9"
+    },
+    "text": {
+      "primary": "#3E2723",
+      "secondary": "#8B7355",
+      "muted": "#A69B8D"
+    },
+    "brand": {
+      "moss_green": "#4A5D23",
+      "terracotta": "#C45A45",
+      "mustard": "#DDA77B",
+      "mud_brown": "#5D4037"
+    }
+  },
+  "layout_spacing": {
+    "container_padding": "px-6 md:px-12 lg:px-24",
+    "section_gap": "gap-24 md:gap-32",
+    "bento_grid": "grid-cols-1 md:grid-cols-12 gap-8"
+  },
+  "ui_components": {
+    "buttons": "rounded-none px-8 py-4 bg-[#4A5D23] text-white hover:bg-[#3E2723] transition-colors duration-300 font-medium tracking-wide",
+    "cards": "bg-[#F7F4F0] border border-[#E8E2D9] p-6 shadow-sm hover:-translate-y-1 hover:shadow-md transition-all duration-300",
+    "header": "fixed top-0 left-0 right-0 z-50 bg-[#F7F4F0]/80 backdrop-blur-md border-b border-[#E8E2D9]/50"
+  },
+  "design_features": {
+    "hero_3d": "Use @react-three/fiber and @react-three/drei to create a slow forward moving camera (walking effect) in a 3D space. Use the 'hero_paddy_field' AI image as an environment map or background layer. Add floating dust/firefly particles (yellow/gold) using R3F instances to simulate golden hour.",
+    "scroll_zones_2_5d": "Use framer-motion useScroll to trigger smooth crossfades and parallax movement as the user scrolls down through the 5 zones. The background changes seamlessly while the content overlays elegantly.",
+    "product_cards": "Use 'Glassmorphism' (Warm Solid variant: bg-white/70 backdrop-blur-xl border border-white/40 shadow-sm) for the product information overlaid on the 3D/2.5D backgrounds.",
+    "form": "Use Shadcn Form components but strip default blue focus rings, replace with focus:ring-[#4A5D23]. Input background #F7F4F0, border #E8E2D9.",
+    "cart_sidebar": "Use Shadcn Sheet component. Keep it clean with #F7F4F0 background, list items separated by delicate 1px border-[#E8E2D9]."
+  },
+  "media": {
+    "hero": {
+      "background": "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/e31c42468bf7584a881e466b9110fe9085501e9e6d8611d6ef5f3c01b1d50ab3.png",
+      "description": "Golden hour paddy field (AI generated)"
+    },
+    "zones_backgrounds": [
+      {
+        "zone": "pulses",
+        "url": "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/3cace8f63038be0980b05ea85afb0acd858c09ab0f044b96a4c1cd342790c6d5.png",
+        "description": "Pulses drying yard (AI generated)"
+      },
+      {
+        "zone": "spices",
+        "url": "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/8d3eca77515dab0b8532b4ae2192de25a066de9c14b0aca009b65850e3353ad5.png",
+        "description": "Spices drying yard (AI generated)"
+      },
+      {
+        "zone": "honey",
+        "url": "https://static.prod-images.emergentagent.com/jobs/fa37abb4-f330-41cf-a18f-02b66450e9f9/images/3ebf6de67e335bde66ebbc2940c76602c0bd527794607fb89f87e5a93fb5c2de.png",
+        "description": "Honey farm area (AI generated)"
+      }
+    ],
+    "products_real": [
+      {
+        "name": "Raw Forest Honey",
+        "url": "https://images.unsplash.com/photo-1525695768470-d4da43aaa5d5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NjZ8MHwxfHNlYXJjaHw0fHxyYXclMjBuYXR1cmFsJTIwaG9uZXklMjBqYXIlMjBmYXJtfGVufDB8fHx8MTc3Njg3MDQyMXww&ixlib=rb-4.1.0&q=85",
+        "description": "Real image of honey jars"
+      },
+      {
+        "name": "Spices / Chilli",
+        "url": "https://images.pexels.com/photos/5107129/pexels-photo-5107129.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Real image of chillies/spices"
+      },
+      {
+        "name": "Pulses / Dal",
+        "url": "https://images.pexels.com/photos/34940646/pexels-photo-34940646.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Real image of yellow lentils"
+      },
+      {
+        "name": "Rice Varieties",
+        "url": "https://images.pexels.com/photos/8251404/pexels-photo-8251404.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Real image of rice grains"
+      },
+      {
+        "name": "Natural Jaggery",
+        "url": "https://images.pexels.com/photos/35766359/pexels-photo-35766359.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Real image of jaggery processing"
+      }
+    ],
+    "context_real": [
+      {
+        "context": "Farmer Working",
+        "url": "https://images.pexels.com/photos/29039798/pexels-photo-29039798.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+      },
+      {
+        "context": "Harvesting",
+        "url": "https://images.unsplash.com/photo-1764674098049-106f190a91d8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODF8MHwxfHNlYXJjaHwzfHxpbmRpYW4lMjBmYXJtZXIlMjB3b3JraW5nJTIwZmllbGQlMjBoYXJ2ZXN0JTIwaGFuZHN8ZW58MHx8fHwxNzc2ODcwNDIxfDA&ixlib=rb-4.1.0&q=85"
+      }
+    ]
+  },
+  "dependencies": [
+    "framer-motion",
+    "@react-three/fiber",
+    "@react-three/drei",
+    "three",
+    "lucide-react"
+  ],
+  "accessibility": {
+    "testing": "All interactive elements must include 'data-testid' attributes (e.g., data-testid='add-to-cart-btn').",
+    "contrast": "Ensure text over images has sufficient contrast. Use solid warm overlays or text-shadows if needed."
+  }
+}
