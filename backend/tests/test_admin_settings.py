@@ -10,7 +10,9 @@ API = f"{BASE_URL}/api"
 @pytest.fixture(scope="module")
 def session():
     s = requests.Session()
-    s.headers.update({"Content-Type": "application/json", "X-Admin-Token": "ftf-admin-7842"})
+    s.headers.update({"Content-Type": "application/json"})
+    r = s.post(f"{API}/auth/login", json={"username": "admin", "password": "fromthefarmer-2026"})
+    assert r.status_code == 200, f"admin login failed: {r.status_code} {r.text}"
     return s
 
 

@@ -6,17 +6,29 @@ import {
   adminUpdateProduct,
   adminUpdateSettings,
   adminUpdateOrderStatus,
-  adminLogin,
-  saveAdminToken,
-  clearAdminToken,
-  hasAdminToken,
+  authLogin,
+  authLogout,
+  authMe,
 } from "@/lib/api";
 import { toast } from "sonner";
 import { LogOut, RefreshCw } from "lucide-react";
 
+const formatApiError = (detail) => {
+  if (detail == null) return "Something went wrong. Please try again.";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail))
+    return detail
+      .map((e) => (e && typeof e.msg === "string" ? e.msg : JSON.stringify(e)))
+      .filter(Boolean)
+      .join(" ");
+  if (detail && typeof detail.msg === "string") return detail.msg;
+  return String(detail);
+};
+
 /* -------------------- Login -------------------- */
 const AdminLogin = ({ onSuccess }) => {
-  const [token, setToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -25,12 +37,11 @@ const AdminLogin = ({ onSuccess }) => {
     setLoading(true);
     setError("");
     try {
-      await adminLogin(token.trim());
-      saveAdminToken(token.trim());
-      toast.success("Signed in");
-      onSuccess();
-    } catch {
-      setError("Invalid admin token.");
+      const user = await authLogin(username.trim(), password);
+      toast.success(`Signed in as ${user.username}`);
+      onSuccess(user);
+    } catch (err) {
+      setError(formatApiError(err?.response?.data?.detail) || "Sign-in failed.");
     } finally {
       setLoading(false);
     }
@@ -45,20 +56,34 @@ const AdminLogin = ({ onSuccess }) => {
         <div className="label-eyebrow">Admin</div>
         <h1 className="font-serif-display text-[#3E2723] text-3xl mt-3">Sign in</h1>
         <p className="mt-3 text-sm text-[#8B7355]">
-          Enter the admin token to access inventory &amp; orders.
+          Sign in to manage inventory &amp; orders.
         </p>
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="label-eyebrow block mb-2">Token</label>
+            <label className="label-eyebrow block mb-2">Username</label>
             <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              data-testid="admin-token-input"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              data-testid="admin-username-input"
               required
               autoFocus
+              autoComplete="username"
               className="w-full bg-[#F7F4F0] border border-[#E8E2D9] focus:border-[#4A5D23] focus:outline-none px-4 py-3 text-[#3E2723] transition"
-              placeholder="Enter admin token"
+              placeholder="admin"
+            />
+          </div>
+          <div>
+            <label className="label-eyebrow block mb-2">Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              data-testid="admin-password-input"
+              required
+              autoComplete="current-password"
+              className="w-full bg-[#F7F4F0] border border-[#E8E2D9] focus:border-[#4A5D23] focus:outline-none px-4 py-3 text-[#3E2723] transition"
+              placeholder="Enter password"
             />
           </div>
           {error && (
@@ -68,7 +93,7 @@ const AdminLogin = ({ onSuccess }) => {
           )}
           <button
             type="submit"
-            disabled={loading || !token.trim()}
+            disabled={loading || !username.trim() || !password}
             data-testid="admin-login-submit"
             className="w-full pill-btn disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -103,7 +128,9 @@ const AdminRow = ({ product, onSaved }) => {
       toast.success(`Updated ${updated.name}`);
       onSaved(updated);
     } catch (err) {
-      toast.error("Save failed", { description: err?.response?.data?.detail || "" });
+      toast.error("Save failed", {
+        description: formatApiError(err?.response?.data?.detail),
+      });
     } finally {
       setSaving(false);
     }
@@ -161,7 +188,7 @@ const AdminRow = ({ product, onSaved }) => {
   );
 };
 
-/* -------------------- Orders row -------------------- */
+/* -------------------- Order card -------------------- */
 const STATUS_COLORS = {
   requested: "bg-[#DDA77B] text-[#3E2723]",
   confirmed: "bg-[#4A5D23] text-[#F7F4F0]",
@@ -185,13 +212,9 @@ const OrderCard = ({ order, onStatusChange }) => {
   };
 
   const created = new Date(order.created_at);
-  const when =
-    isNaN(created.getTime())
-      ? order.created_at
-      : created.toLocaleString("en-IN", {
-          dateStyle: "medium",
-          timeStyle: "short",
-        });
+  const when = isNaN(created.getTime())
+    ? order.created_at
+    : created.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
   return (
     <div
@@ -298,7 +321,7 @@ const OrderCard = ({ order, onStatusChange }) => {
 };
 
 /* -------------------- Dashboard -------------------- */
-const AdminDashboard = ({ onLogout }) => {
+const AdminDashboard = ({ admin, onLogout }) => {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -361,8 +384,10 @@ const AdminDashboard = ({ onLogout }) => {
       setSettings(updated);
       setSettingsDraft(updated);
       toast.success("Settings saved");
-    } catch {
-      toast.error("Could not save settings");
+    } catch (err) {
+      toast.error("Could not save settings", {
+        description: formatApiError(err?.response?.data?.detail),
+      });
     } finally {
       setSavingSettings(false);
     }
@@ -396,7 +421,7 @@ const AdminDashboard = ({ onLogout }) => {
       <div className="max-w-[1400px] mx-auto px-6 md:px-12">
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div>
-            <div className="label-eyebrow">Admin</div>
+            <div className="label-eyebrow">Admin · {admin?.username}</div>
             <h1 className="font-serif-display text-[#3E2723] text-4xl md:text-5xl leading-[1] mt-3">
               Farm control room.
             </h1>
@@ -556,15 +581,39 @@ const AdminDashboard = ({ onLogout }) => {
 
 /* -------------------- Gate -------------------- */
 const Admin = () => {
-  const [authed, setAuthed] = useState(hasAdminToken());
+  const [admin, setAdmin] = useState(null);
+  const [checking, setChecking] = useState(true);
 
-  const logout = () => {
-    clearAdminToken();
-    setAuthed(false);
+  useEffect(() => {
+    authMe()
+      .then(setAdmin)
+      .catch(() => setAdmin(null))
+      .finally(() => setChecking(false));
+  }, []);
+
+  const onLogout = async () => {
+    try {
+      await authLogout();
+    } catch {
+      // ignore
+    }
+    setAdmin(null);
+    toast.success("Signed out");
   };
 
-  if (!authed) return <AdminLogin onSuccess={() => setAuthed(true)} />;
-  return <AdminDashboard onLogout={logout} />;
+  if (checking) {
+    return (
+      <div
+        className="pt-32 min-h-[70vh] text-center text-[#8B7355] text-xs tracking-widest uppercase"
+        data-testid="admin-checking-session"
+      >
+        Checking session…
+      </div>
+    );
+  }
+
+  if (!admin) return <AdminLogin onSuccess={setAdmin} />;
+  return <AdminDashboard admin={admin} onLogout={onLogout} />;
 };
 
 export default Admin;

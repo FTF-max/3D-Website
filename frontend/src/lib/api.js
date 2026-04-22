@@ -3,24 +3,18 @@ import axios from "axios";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API = `${BACKEND_URL}/api`;
 
-export const ADMIN_TOKEN_KEY = "ftf_admin_token_v1";
+// Public axios — still sends cookies (some public endpoints check session optionally).
+export const api = axios.create({
+  baseURL: API,
+  timeout: 15000,
+  withCredentials: true,
+});
 
-const readAdminToken = () => {
-  try {
-    return localStorage.getItem(ADMIN_TOKEN_KEY) || "";
-  } catch {
-    return "";
-  }
-};
-
-export const api = axios.create({ baseURL: API, timeout: 15000 });
-
-// Admin-aware instance — automatically attaches token from localStorage.
-export const adminApi = axios.create({ baseURL: API, timeout: 15000 });
-adminApi.interceptors.request.use((config) => {
-  const token = readAdminToken();
-  if (token) config.headers["X-Admin-Token"] = token;
-  return config;
+// Admin axios — identical; httpOnly cookie carries the session.
+export const adminApi = axios.create({
+  baseURL: API,
+  timeout: 15000,
+  withCredentials: true,
 });
 
 // Public
@@ -44,28 +38,26 @@ export const fetchSettings = async () => {
   return data;
 };
 
-// Admin
-export const adminLogin = async (token) => {
-  const { data } = await axios.post(
-    `${API}/admin/login`,
-    {},
-    { headers: { "X-Admin-Token": token } }
-  );
+// Auth
+export const authLogin = async (username, password) => {
+  const { data } = await adminApi.post("/auth/login", { username, password });
   return data;
 };
 
-export const saveAdminToken = (token) => {
-  localStorage.setItem(ADMIN_TOKEN_KEY, token);
+export const authLogout = async () => {
+  await adminApi.post("/auth/logout");
 };
 
-export const clearAdminToken = () => {
-  localStorage.removeItem(ADMIN_TOKEN_KEY);
+export const authMe = async () => {
+  const { data } = await adminApi.get("/auth/me");
+  return data;
 };
 
-export const hasAdminToken = () => !!readAdminToken();
-
+// Admin (cookie-authenticated)
 export const adminListProducts = async () => {
-  const { data } = await adminApi.get("/products", { params: { include_inactive: true } });
+  const { data } = await adminApi.get("/products", {
+    params: { include_inactive: true },
+  });
   return data;
 };
 
@@ -88,7 +80,3 @@ export const adminUpdateOrderStatus = async (id, status) => {
   const { data } = await adminApi.patch(`/admin/orders/${id}/status`, { status });
   return data;
 };
-
-// Kept for any external consumers — delegates to admin path.
-export const updateSettings = adminUpdateSettings;
-export const updateProduct = adminUpdateProduct;

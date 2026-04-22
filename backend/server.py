@@ -1,38 +1,119 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Header, Depends
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List, Optional
 from pathlib import Path
-from datetime import datetime, timezone
-import os
-import uuid
-import logging
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+import os
+import uuid
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional
 
-ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+import bcrypt
+import jwt
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.base import BaseHTTPMiddleware
 
-app = FastAPI(title="From The Farmer API")
-api_router = APIRouter(prefix="/api")
+# ---------- Config ----------
+MONGO_URL = os.environ["MONGO_URL"]
+DB_NAME = os.environ["DB_NAME"]
+JWT_SECRET = os.environ["JWT_SECRET"]
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "fromthefarmer-2026")
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
+
+JWT_ALG = "HS256"
+JWT_COOKIE = "ftf_admin_session"
+JWT_TTL_HOURS = 24
+BRUTE_MAX_FAILS = 5
+BRUTE_LOCK_MINUTES = 15
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
 
-# ---------- Auth ----------
-async def verify_admin(x_admin_token: Optional[str] = Header(default=None)):
-    if not ADMIN_TOKEN:
-        raise HTTPException(status_code=500, detail="Admin token not configured")
-    if not x_admin_token or x_admin_token != ADMIN_TOKEN:
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    return True
+
+# ---------- Password + JWT ----------
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode("utf-8"), hashed.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def create_access_token(user_id: str, username: str) -> str:
+    payload = {
+        "sub": user_id,
+        "username": username,
+        "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_TTL_HOURS),
+        "type": "access",
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
+
+
+async def get_current_admin(request: Request) -> dict:
+    token = request.cookies.get(JWT_COOKIE)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
+# ---------- Brute force ----------
+async def _bf_key(ip: str, username: str) -> str:
+    return f"{ip}:{username.lower()}"
+
+
+async def bf_check(ip: str, username: str) -> None:
+    key = await _bf_key(ip, username)
+    doc = await db.login_attempts.find_one({"identifier": key})
+    if not doc:
+        return
+    if doc.get("failures", 0) >= BRUTE_MAX_FAILS:
+        locked_until = doc.get("locked_until")
+        if locked_until and datetime.fromisoformat(locked_until) > datetime.now(timezone.utc):
+            raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
+
+
+async def bf_register_failure(ip: str, username: str) -> None:
+    key = await _bf_key(ip, username)
+    now = datetime.now(timezone.utc)
+    doc = await db.login_attempts.find_one({"identifier": key}) or {"identifier": key, "failures": 0}
+    failures = int(doc.get("failures", 0)) + 1
+    update = {"failures": failures, "last_attempt": now.isoformat()}
+    if failures >= BRUTE_MAX_FAILS:
+        update["locked_until"] = (now + timedelta(minutes=BRUTE_LOCK_MINUTES)).isoformat()
+    await db.login_attempts.update_one(
+        {"identifier": key},
+        {"$set": update, "$setOnInsert": {"identifier": key}},
+        upsert=True,
+    )
+
+
+async def bf_clear(ip: str, username: str) -> None:
+    key = await _bf_key(ip, username)
+    await db.login_attempts.delete_one({"identifier": key})
 
 
 # ---------- Models ----------
@@ -115,6 +196,18 @@ class OrderRequest(BaseModel):
 
 class OrderStatusUpdate(BaseModel):
     status: str = Field(..., pattern="^(requested|confirmed|delivered|cancelled)$")
+
+
+class LoginInput(BaseModel):
+    username: str = Field(..., min_length=2, max_length=40)
+    password: str = Field(..., min_length=4, max_length=100)
+
+
+class AdminMe(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    username: str
+    role: str
 
 
 # ---------- Seed data ----------
@@ -205,17 +298,138 @@ DEFAULT_SETTINGS = {
 }
 
 
-async def seed():
+async def seed_products() -> None:
     if await db.products.count_documents({}) == 0:
         docs = [{"id": str(uuid.uuid4()), "is_active": True, **p} for p in SEED_PRODUCTS]
         await db.products.insert_many(docs)
         logger.info(f"Seeded {len(docs)} products")
+
+
+async def seed_settings() -> None:
     if await db.settings.count_documents({}) == 0:
         await db.settings.insert_one({"id": "singleton", **DEFAULT_SETTINGS})
         logger.info("Seeded default settings")
 
 
-# ---------- Public Routes ----------
+async def seed_admin() -> None:
+    existing = await db.users.find_one({"username": ADMIN_USERNAME})
+    if existing is None:
+        await db.users.insert_one({
+            "id": str(uuid.uuid4()),
+            "username": ADMIN_USERNAME,
+            "password_hash": hash_password(ADMIN_PASSWORD),
+            "role": "admin",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info(f"Seeded admin user '{ADMIN_USERNAME}'")
+    elif not verify_password(ADMIN_PASSWORD, existing["password_hash"]):
+        await db.users.update_one(
+            {"username": ADMIN_USERNAME},
+            {"$set": {"password_hash": hash_password(ADMIN_PASSWORD)}},
+        )
+        logger.info(f"Rotated password for admin user '{ADMIN_USERNAME}'")
+
+
+async def ensure_indexes() -> None:
+    await db.users.create_index("username", unique=True)
+    await db.login_attempts.create_index("identifier")
+    await db.products.create_index("slug", unique=True)
+    await db.products.create_index("id", unique=True)
+    await db.orders.create_index("id", unique=True)
+    await db.orders.create_index([("created_at", -1)])
+
+
+async def backfill_orders() -> None:
+    """Back-fill legacy orders missing subtotal/delivery_fee on startup."""
+    settings = await db.settings.find_one({"id": "singleton"}, {"_id": 0}) or DEFAULT_SETTINGS
+    threshold = int(settings["free_delivery_threshold"])
+    default_fee = int(settings["delivery_fee"])
+
+    cursor = db.orders.find(
+        {"$or": [{"subtotal": {"$exists": False}}, {"delivery_fee": {"$exists": False}}]},
+        {"_id": 0},
+    )
+    migrated = 0
+    async for order in cursor:
+        items = order.get("items", [])
+        subtotal = sum(int(i.get("price", 0)) * int(i.get("quantity", 0)) for i in items)
+        legacy_total = int(order.get("total", subtotal))
+        delivery_fee = legacy_total - subtotal
+        if delivery_fee < 0:
+            delivery_fee = 0 if subtotal >= threshold else default_fee
+            legacy_total = subtotal + delivery_fee
+        await db.orders.update_one(
+            {"id": order["id"]},
+            {"$set": {"subtotal": subtotal, "delivery_fee": delivery_fee, "total": legacy_total}},
+        )
+        migrated += 1
+    if migrated:
+        logger.info(f"Back-filled {migrated} legacy order(s) with subtotal/delivery_fee")
+
+
+# ---------- Lifespan ----------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await ensure_indexes()
+    await seed_products()
+    await seed_settings()
+    await seed_admin()
+    await backfill_orders()
+    yield
+    client.close()
+
+
+app = FastAPI(title="From The Farmer API", lifespan=lifespan)
+
+
+# ---------- Security headers (CSP etc) ----------
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=()",
+        )
+        # Loose CSP appropriate for a public shopping site with Pexels/Unsplash imagery.
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; "
+            "img-src 'self' https: data:; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "script-src 'self'; "
+            "connect-src 'self' https:; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'",
+        )
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
+
+# CORS — explicit origins + credentials (no wildcard with credentials).
+if CORS_ORIGINS == ["*"]:
+    allowed = ["*"]
+    allow_credentials = False
+else:
+    allowed = CORS_ORIGINS
+    allow_credentials = True
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=allow_credentials,
+    allow_origins=allowed,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+api_router = APIRouter(prefix="/api")
+
+
+# ---------- Public routes ----------
 @api_router.get("/")
 async def root():
     return {"message": "From The Farmer API", "status": "ok"}
@@ -223,23 +437,25 @@ async def root():
 
 @api_router.get("/products", response_model=List[Product])
 async def list_products(
+    request: Request,
     zone: Optional[str] = None,
     category: Optional[str] = None,
     include_inactive: bool = False,
-    x_admin_token: Optional[str] = Header(default=None),
 ):
-    q = {}
+    q: dict = {}
     if include_inactive:
         # Protected: only admin can list inactive products.
-        if not ADMIN_TOKEN or x_admin_token != ADMIN_TOKEN:
-            raise HTTPException(status_code=401, detail="Unauthorized")
+        try:
+            await get_current_admin(request)
+        except HTTPException as exc:
+            raise exc
     else:
         q["is_active"] = True
     if zone:
         q["zone"] = zone
     if category:
         q["category"] = category
-    items = await db.products.find(q, {"_id": 0}).to_list(100)
+    items = await db.products.find(q, {"_id": 0}).to_list(200)
     return items
 
 
@@ -264,7 +480,6 @@ async def create_order_request(payload: OrderRequestCreate):
     if not payload.items:
         raise HTTPException(status_code=400, detail="Cart cannot be empty")
 
-    # Re-fetch authoritative prices from DB — ignore any client-supplied price.
     product_ids = [i.product_id for i in payload.items]
     products = await db.products.find(
         {"id": {"$in": product_ids}}, {"_id": 0}
@@ -324,13 +539,54 @@ async def get_order(order_id: str):
     return item
 
 
-# ---------- Admin Routes (protected) ----------
-@api_router.post("/admin/login")
-async def admin_login(_: bool = Depends(verify_admin)):
+# ---------- Auth routes ----------
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=JWT_COOKIE,
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=JWT_TTL_HOURS * 3600,
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(key=JWT_COOKIE, path="/")
+
+
+@api_router.post("/auth/login", response_model=AdminMe)
+async def auth_login(payload: LoginInput, request: Request, response: Response):
+    ip = request.client.host if request.client else "unknown"
+    username = payload.username.strip().lower()
+
+    await bf_check(ip, username)
+
+    user = await db.users.find_one({"username": username})
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        await bf_register_failure(ip, username)
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    await bf_clear(ip, username)
+    token = create_access_token(user["id"], user["username"])
+    _set_session_cookie(response, token)
+    return {"id": user["id"], "username": user["username"], "role": user.get("role", "admin")}
+
+
+@api_router.post("/auth/logout")
+async def auth_logout(response: Response):
+    _clear_session_cookie(response)
     return {"ok": True}
 
 
-@api_router.patch("/products/{product_id}", response_model=Product, dependencies=[Depends(verify_admin)])
+@api_router.get("/auth/me", response_model=AdminMe)
+async def auth_me(current: dict = Depends(get_current_admin)):
+    return {"id": current["id"], "username": current["username"], "role": current.get("role", "admin")}
+
+
+# ---------- Admin-protected routes ----------
+@api_router.patch("/products/{product_id}", response_model=Product, dependencies=[Depends(get_current_admin)])
 async def update_product(product_id: str, payload: ProductUpdate):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
@@ -346,7 +602,7 @@ async def update_product(product_id: str, payload: ProductUpdate):
     return result
 
 
-@api_router.patch("/settings", response_model=Settings, dependencies=[Depends(verify_admin)])
+@api_router.patch("/settings", response_model=Settings, dependencies=[Depends(get_current_admin)])
 async def update_settings(payload: SettingsUpdate):
     update = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update:
@@ -360,9 +616,13 @@ async def update_settings(payload: SettingsUpdate):
     return s
 
 
-@api_router.get("/admin/orders", response_model=List[OrderRequest], dependencies=[Depends(verify_admin)])
+@api_router.get(
+    "/admin/orders",
+    response_model=List[OrderRequest],
+    dependencies=[Depends(get_current_admin)],
+)
 async def admin_list_orders(status: Optional[str] = None, limit: int = 100):
-    q = {}
+    q: dict = {}
     if status:
         q["status"] = status
     items = (
@@ -370,7 +630,6 @@ async def admin_list_orders(status: Optional[str] = None, limit: int = 100):
         .sort("created_at", -1)
         .to_list(limit)
     )
-    # Back-fill subtotal/delivery_fee for legacy orders missing those fields.
     for o in items:
         if "subtotal" not in o:
             o["subtotal"] = o.get("total", 0)
@@ -382,7 +641,7 @@ async def admin_list_orders(status: Optional[str] = None, limit: int = 100):
 @api_router.patch(
     "/admin/orders/{order_id}/status",
     response_model=OrderRequest,
-    dependencies=[Depends(verify_admin)],
+    dependencies=[Depends(get_current_admin)],
 )
 async def admin_update_order_status(order_id: str, payload: OrderStatusUpdate):
     result = await db.orders.find_one_and_update(
@@ -401,21 +660,3 @@ async def admin_update_order_status(order_id: str, payload: OrderStatusUpdate):
 
 
 app.include_router(api_router)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-@app.on_event("startup")
-async def on_startup():
-    await seed()
-
-
-@app.on_event("shutdown")
-async def on_shutdown():
-    client.close()
