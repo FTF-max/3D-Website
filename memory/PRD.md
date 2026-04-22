@@ -1,50 +1,54 @@
 # From The Farmer — PRD
 
 ## Original Problem Statement
-Create an immersive farm-to-consumer shopping website for "From The Farmer" where users feel like they've visited a real Indian farm and are buying directly from there. Authentic, calm, grounded. Hybrid 3D hero + 2.5D scroll zones for Rice, Pulses, Spices, Jaggery, Honey. Clean UI overlays. Earth tones. Realistic (not cartoon). Guest-first "Request to Order" — no payment, phone as primary identifier. Key messaging: "Know who grew it."
+Immersive farm-to-consumer e-commerce site. Hybrid cinematic hero + 2.5D scroll zones (Rice, Pulses, Spices, Jaggery, Honey). Single-farmer traceability. Earth-tone aesthetic. Guest-first, WhatsApp-based ordering. "Know who grew it."
 
 ## User Personas
-- **Everyday trust buyer** — wants traceable food, willing to pay fair prices for single-farmer/single-batch quality.
-- **Diaspora / gift buyer** — looking for regional Indian heritage grains (Navara, Kujipathiri) not found in modern supermarkets.
-- **Discovery shopper** — drawn in by the immersive farm visit, converts on emotional trust.
+- Trust buyer — wants traceable everyday food
+- Heritage/diaspora buyer — regional Indian grains (Navara, Kujipathiri)
+- Discovery shopper — converts emotionally from the farm-visit feel
 
 ## Core Requirements (Static)
-- Cinematic hero ("walking into paddy field at golden hour")
-- 5 scroll-driven zones, each with farmer-traceable products
-- Product card: name, farmer, village, batch, harvest, price, unit, differentiator
-- Product detail page with "Know your farmer" layout
-- Cart sidebar with qty controls
-- Request-to-Order form (name / phone / address / notes) — no payment
-- Earth-tone palette, Cormorant Garamond + Manrope typography
+- Cinematic hero, 5 scroll zones, farmer-traceable product cards
+- Cart with configurable delivery logic
+- WhatsApp-based ordering (no payment gateway yet)
+- `/admin` panel (no auth, MVP) for inventory + settings
+- Earth tones, Cormorant Garamond + Manrope
 
-## Implemented (2026-02-22)
-- ✅ FastAPI backend with 11 seeded products (5 rice, 2 pulses, 2 spices, 1 jaggery, 1 honey)
-- ✅ `/api/products`, `/api/products?zone=`, `/api/products/{slug}`, `/api/orders/request`, `/api/orders/{id}`
-- ✅ CSS + framer-motion parallax hero (switched from R3F due to visual-edits conflict — still cinematic)
-- ✅ 5 scroll zones with crossfading AI-generated farm backgrounds
-- ✅ Shop grid with zone filters, ProductDetail with farmer panel
-- ✅ Cart (localStorage-persisted) + Shadcn Sheet sidebar
-- ✅ Request-to-Order dialog with confirmation screen
-- ✅ Earth-tone design system, Cormorant Garamond + Manrope
-- ✅ 100% backend & frontend test pass (testing_agent_v3 iteration 1)
+## Implementation Log
 
-## Prioritized Backlog
-### P0 (blocking trust)
-- Server-side price re-computation on order (currently trusts client prices)
-- Migrate `@app.on_event` to FastAPI lifespan
+### 2026-02-22 · MVP Launch Pass 1
+- FastAPI + MongoDB: `/api/products`, `/api/products/{slug}`, `/api/orders/request`, `/api/orders/{id}`
+- 11 seeded single-farmer products (5 rice, 2 pulses, 2 spices, 1 jaggery, 1 honey)
+- CSS + framer-motion cinematic hero (R3F replaced due to visual-edits conflict)
+- 5 scroll zones, Shop with zone filters, Product detail, Cart sidebar
+- Initial "Request to Order" dialog
+- Tests: 100% backend & frontend (iteration_1)
+
+### 2026-02-22 · MVP Launch Pass 2 (this pass)
+- **Stock & visibility**: `stock_qty` + `is_active` on products. Default list filters active; `?include_inactive=true` for admin. "Out of stock" badge + disabled Add button; availability labels ("Available now" / "Limited batch") shown instead of exact stock.
+- **Settings singleton**: `/api/settings` (GET + PATCH). Default `free_delivery_threshold=999`, `delivery_fee=60`, `whatsapp_number=+917842938998`.
+- **WhatsApp order flow**: replaces checkout. Name/Phone/Address form → opens `https://wa.me/<digits>?text=<encoded message>` with structured item list, subtotal, delivery, grand total, customer details. Order also POSTed to `/api/orders/request` in the background. Popup-safe: `window.open` called synchronously before any await.
+- **Cart delivery logic**: live subtotal, delivery fee (or "Free" when subtotal ≥ threshold), grand total line, "add ₹X for free delivery" hint.
+- **/admin (no auth)**: settings form (threshold / fee / WhatsApp) + products table with inline edit of price / stock_qty / is_active and save per row.
+- **Visual quality**: zone overlay opacity reduced (~55% → ~38%); card background softened to #FAF7F2 with subtle shadow; jaggery zone background swapped for a cleaner scene (no human figure).
+- Tests: 100% backend (19/19) & frontend (iteration_2). Only post-test tweak: made `window.open` synchronous for Safari popup-block safety.
+
+## Backlog (Post-MVP)
+### P0 (before real payments)
+- Server-side price re-computation on order (currently uses client price)
+- Admin auth (at minimum a shared-secret header)
 
 ### P1 (growth)
-- Optional OTP verification for order tracking
-- WhatsApp order confirmation link
-- True 3D R3F hero behind a feature flag (safe in production build)
-- Admin view for incoming order requests
+- WhatsApp Business API → automated confirmation replies
+- Razorpay / Stripe when moving beyond WhatsApp
+- Order-tracking link with OTP
+- Admin: incoming orders view + status updates
+- Harvest calendar landing strip with seasonal scarcity
 
 ### P2 (delight)
-- Background ambient audio toggle (crickets / distant farm)
-- Instagram-style "meet the farmer" reels per product
-- Seasonal harvest calendar landing section
+- Ambient audio toggle
+- "Meet the farmer" short video per product
 
-## Next Tasks
-- Stripe/Razorpay integration when going live
-- Real farmer onboarding flow
-- Image CDN for Pexels hot-links
+## Status
+**MVP launch-ready.** Site supports: browse real products, add to cart, configurable delivery, WhatsApp order with structured message, quick inventory + settings control via `/admin`.

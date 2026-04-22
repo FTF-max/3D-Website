@@ -53,47 +53,43 @@ const WhatsAppOrderDialog = ({ open, onOpenChange, settings, delivery, grandTota
     e.preventDefault();
     if (!valid) return;
     setSubmitting(true);
-    try {
-      // Record in our DB (non-blocking in spirit — fire-and-forget-ish)
-      try {
-        await submitOrderRequest({
-          ...form,
-          notes: `WhatsApp order · delivery ₹${delivery} · grand total ₹${grandTotal}`,
-          items: items.map((i) => ({
-            product_id: i.product_id,
-            name: i.name,
-            price: i.price,
-            quantity: i.quantity,
-            unit: i.unit,
-          })),
-        });
-      } catch {
-        // ignore — WA flow is source of truth
-      }
 
-      const message = buildMessage({
-        items,
-        customer: form,
-        subtotal: totals.subtotal,
-        delivery,
-        grandTotal,
-      });
-      const waNumber = sanitizePhone(settings.whatsapp_number);
-      const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
+    // Build URL and open WhatsApp SYNCHRONOUSLY first — preserves user-gesture
+    // so Safari/strict popup blockers don't kill the tab.
+    const message = buildMessage({
+      items,
+      customer: form,
+      subtotal: totals.subtotal,
+      delivery,
+      grandTotal,
+    });
+    const waNumber = sanitizePhone(settings.whatsapp_number);
+    const waUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, "_blank", "noopener,noreferrer");
 
-      window.open(waUrl, "_blank", "noopener,noreferrer");
-      toast.success("Opening WhatsApp", {
-        description: "Send the message to confirm your order.",
-      });
-      clear();
-      setForm(initial);
-      onOpenChange(false);
-      setIsOpen(false);
-    } catch (err) {
-      toast.error("Could not submit", { description: "Please try again." });
-    } finally {
-      setSubmitting(false);
-    }
+    // Record order in the background (non-blocking).
+    submitOrderRequest({
+      ...form,
+      notes: `WhatsApp order · delivery ₹${delivery} · grand total ₹${grandTotal}`,
+      items: items.map((i) => ({
+        product_id: i.product_id,
+        name: i.name,
+        price: i.price,
+        quantity: i.quantity,
+        unit: i.unit,
+      })),
+    }).catch(() => {
+      // WA flow is the source of truth; ignore DB write failures.
+    });
+
+    toast.success("Opening WhatsApp", {
+      description: "Send the message to confirm your order.",
+    });
+    clear();
+    setForm(initial);
+    onOpenChange(false);
+    setIsOpen(false);
+    setSubmitting(false);
   };
 
   return (
