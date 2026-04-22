@@ -81,6 +81,20 @@ async def get_current_admin(request: Request) -> dict:
 
 
 # ---------- Brute force ----------
+def _client_ip(request: Request) -> str:
+    # Behind a proxy/ingress request.client.host is the proxy IP and rotates per replica.
+    # Trust the left-most X-Forwarded-For entry when present so the counter is stable per real client.
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        ip = xff.split(",")[0].strip()
+        if ip:
+            return ip
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
 async def _bf_key(ip: str, username: str) -> str:
     return f"{ip}:{username.lower()}"
 
@@ -558,7 +572,7 @@ def _clear_session_cookie(response: Response) -> None:
 
 @api_router.post("/auth/login", response_model=AdminMe)
 async def auth_login(payload: LoginInput, request: Request, response: Response):
-    ip = request.client.host if request.client else "unknown"
+    ip = _client_ip(request)
     username = payload.username.strip().lower()
 
     await bf_check(ip, username)
