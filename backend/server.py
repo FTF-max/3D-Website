@@ -33,6 +33,8 @@ JWT_COOKIE = "ftf_admin_session"
 JWT_TTL_HOURS = 24
 BRUTE_MAX_FAILS = 5
 BRUTE_LOCK_MINUTES = 15
+ORDER_RATE_LIMIT_MAX = int(os.environ.get("ORDER_RATE_LIMIT_MAX", "30"))
+ORDER_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("ORDER_RATE_LIMIT_WINDOW_SECONDS", "3600"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -126,6 +128,32 @@ async def bf_register_failure(ip: str, username: str) -> None:
 async def bf_clear(ip: str, username: str) -> None:
     key = await _bf_key(ip, username)
     await db.login_attempts.delete_one({"identifier": key})
+
+
+# ---------- Rate limit (sliding window via Mongo TTL) ----------
+async def rate_limit_check(ip: str, bucket: str, limit: int, window_seconds: int) -> None:
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(seconds=window_seconds)
+    count = await db.rate_limit_events.count_documents({
+        "bucket": bucket,
+        "ip": ip,
+        "created_at": {"$gt": window_start.isoformat()},
+    })
+    if count >= limit:
+        logger.warning(
+            "[ftf-event] rate_limited bucket=%s ip=%s count=%d limit=%d",
+            bucket, ip, count, limit,
+        )
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Please try again later.",
+        )
+    await db.rate_limit_events.insert_one({
+        "bucket": bucket,
+        "ip": ip,
+        "created_at": now.isoformat(),
+        "expires_at": now + timedelta(seconds=window_seconds),
+    })
 
 
 # ---------- Models ----------
@@ -349,6 +377,9 @@ async def ensure_indexes() -> None:
     await db.products.create_index("id", unique=True)
     await db.orders.create_index("id", unique=True)
     await db.orders.create_index([("created_at", -1)])
+    # Mongo auto-prunes rate-limit events after the window ends.
+    await db.rate_limit_events.create_index("expires_at", expireAfterSeconds=0)
+    await db.rate_limit_events.create_index([("bucket", 1), ("ip", 1), ("created_at", -1)])
 
 
 # ---------- Lifespan ----------
@@ -465,7 +496,15 @@ async def get_settings():
 
 
 @api_router.post("/orders/request", response_model=OrderRequest)
-async def create_order_request(payload: OrderRequestCreate):
+async def create_order_request(payload: OrderRequestCreate, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    await rate_limit_check(
+        ip=ip,
+        bucket="orders_request",
+        limit=ORDER_RATE_LIMIT_MAX,
+        window_seconds=ORDER_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
     if not payload.items:
         raise HTTPException(status_code=400, detail="Cart cannot be empty")
 
