@@ -33,11 +33,25 @@ JWT_COOKIE = "ftf_admin_session"
 JWT_TTL_HOURS = 24
 BRUTE_MAX_FAILS = 5
 BRUTE_LOCK_MINUTES = 15
-ORDER_RATE_LIMIT_MAX = int(os.environ.get("ORDER_RATE_LIMIT_MAX", "30"))
-ORDER_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("ORDER_RATE_LIMIT_WINDOW_SECONDS", "3600"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def _int_env(name: str, default: int) -> int:
+    """Parse an int env var, falling back to default on missing or malformed values."""
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("[ftf-event] env_parse_warning name=%s value=%r fallback=%d", name, raw, default)
+        return default
+
+
+ORDER_RATE_LIMIT_MAX = _int_env("ORDER_RATE_LIMIT_MAX", 30)
+ORDER_RATE_LIMIT_WINDOW_SECONDS = _int_env("ORDER_RATE_LIMIT_WINDOW_SECONDS", 3600)
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -134,19 +148,25 @@ async def bf_clear(ip: str, username: str) -> None:
 async def rate_limit_check(ip: str, bucket: str, limit: int, window_seconds: int) -> None:
     now = datetime.now(timezone.utc)
     window_start = now - timedelta(seconds=window_seconds)
-    count = await db.rate_limit_events.count_documents({
-        "bucket": bucket,
-        "ip": ip,
-        "created_at": {"$gt": window_start.isoformat()},
-    })
-    if count >= limit:
+    events = await db.rate_limit_events.find(
+        {"bucket": bucket, "ip": ip, "created_at": {"$gt": window_start.isoformat()}},
+        {"_id": 0, "created_at": 1},
+    ).sort("created_at", 1).to_list(limit + 1)
+    if len(events) >= limit:
+        # Oldest event still in window → window slides when it falls out.
+        try:
+            oldest = datetime.fromisoformat(events[0]["created_at"])
+            retry_after = max(1, int((oldest + timedelta(seconds=window_seconds) - now).total_seconds()))
+        except (KeyError, ValueError):
+            retry_after = window_seconds
         logger.warning(
             "[ftf-event] rate_limited bucket=%s ip=%s count=%d limit=%d",
-            bucket, ip, count, limit,
+            bucket, ip, len(events), limit,
         )
         raise HTTPException(
             status_code=429,
             detail="Too many requests. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
         )
     await db.rate_limit_events.insert_one({
         "bucket": bucket,
